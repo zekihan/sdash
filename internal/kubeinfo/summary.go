@@ -55,6 +55,8 @@ type ArgoSummary struct {
 
 // Summary is the dashboard-facing cluster overview.
 type Summary struct {
+	TLSRoutes             *int            `json:"tlsRoutes"`
+	HTTPRoutes            *int            `json:"httpRoutes"`
 	Nodes                 []Node          `json:"nodes"`
 	PodsNotReady          []Workload      `json:"podsNotReady"`
 	DeploysNotReady       []Workload      `json:"deploymentsNotReady"`
@@ -63,8 +65,6 @@ type Summary struct {
 	Metrics               MetricsSummary  `json:"metrics"`
 	Argo                  ArgoSummary     `json:"argo"`
 	Longhorn              LonghornSummary `json:"longhorn"`
-	PodsReady             int             `json:"podsReady"`
-	NodesTotal            int             `json:"nodesTotal"`
 	NodesReady            int             `json:"nodesReady"`
 	PodsTotal             int             `json:"podsTotal"`
 	DeploymentsReady      int             `json:"deploymentsReady"`
@@ -72,8 +72,8 @@ type Summary struct {
 	Namespaces            int             `json:"namespaces"`
 	CertificatesTotal     int             `json:"certificatesTotal"`
 	CertificatesReady     int             `json:"certificatesReady"`
-	Ingresses             int             `json:"ingresses"`
-	IngressRoutes         int             `json:"ingressRoutes"`
+	NodesTotal            int             `json:"nodesTotal"`
+	PodsReady             int             `json:"podsReady"`
 	CertificatesAvailable bool            `json:"certificatesAvailable"`
 	Available             bool            `json:"available"`
 }
@@ -194,7 +194,18 @@ func (client *Client) Summary(ctx context.Context) (*Summary, error) {
 	collect(func() error { return client.fetchArgo(ctx, summary) }, false)
 	collect(func() error { return client.fetchCertificates(ctx, summary) }, false)
 	collect(func() error { return client.fetchLonghorn(ctx, summary) }, false)
-	collect(func() error { return client.fetchIngresses(ctx, summary) }, false)
+	collect(func() error {
+		count, err := client.countGatewayRoutes(ctx, "httproutes")
+		summary.HTTPRoutes = count
+
+		return err
+	}, false)
+	collect(func() error {
+		count, err := client.countGatewayRoutes(ctx, "tlsroutes")
+		summary.TLSRoutes = count
+
+		return err
+	}, false)
 
 	waitGroup.Wait()
 

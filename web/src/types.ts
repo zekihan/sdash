@@ -182,8 +182,8 @@ export interface Kubernetes {
   namespaces: number;
   certificatesTotal: number;
   certificatesReady: number;
-  ingresses: number;
-  ingressRoutes: number;
+  httpRoutes: number | null;
+  tlsRoutes: number | null;
   certificatesAvailable: boolean;
   available: boolean;
 }
