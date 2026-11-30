@@ -161,8 +161,11 @@ export function KubernetesDetail({ kube, actions }: { kube: Kubernetes; actions:
                 </span>
               </DetailRow>
             ))}
+          </DetailSection>
+
+          <DetailSection title="Gateway API routes">
             <p className="px-4 py-1.5 font-mono text-[11px] text-ink-3">
-              traefik: {kube.ingresses} ingresses · {kube.ingressRoutes} ingressroutes
+              HTTPRoutes {kube.httpRoutes ?? "unavailable"} · TLSRoutes {kube.tlsRoutes ?? "unavailable"}
             </p>
           </DetailSection>
 

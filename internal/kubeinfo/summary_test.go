@@ -51,6 +51,26 @@ func testClient(t *testing.T) *Client {
 			]}`))
 		})
 
+	mux.HandleFunc(
+		"/apis/gateway.networking.k8s.io/v1/httproutes",
+		func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Query().Get("continue") {
+			case "":
+				_, _ = w.Write([]byte(`{"items":[{},{}],"metadata":{"continue":"next+page="}}`))
+			case "next+page=":
+				_, _ = w.Write([]byte(`{"items":[{}]}`))
+			default:
+				http.Error(w, "bad continuation token", http.StatusBadRequest)
+			}
+		},
+	)
+	mux.HandleFunc(
+		"/apis/gateway.networking.k8s.io/v1/tlsroutes",
+		func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"items":[]}`))
+		},
+	)
+
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
@@ -70,6 +90,14 @@ func TestSummaryAggregates(t *testing.T) {
 
 	checkNodesAndPods(t, summary)
 	checkDeploymentsAndArgo(t, summary)
+
+	if summary.HTTPRoutes == nil || *summary.HTTPRoutes != 3 {
+		t.Error("expected three HTTPRoutes across two pages")
+	}
+
+	if summary.TLSRoutes == nil || *summary.TLSRoutes != 0 {
+		t.Error("expected an available, empty TLSRoute list")
+	}
 }
 
 func checkNodesAndPods(t *testing.T, summary *Summary) {

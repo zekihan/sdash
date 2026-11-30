@@ -2,6 +2,7 @@ package kubeinfo
 
 import (
 	"context"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -110,6 +111,9 @@ type podMetricsList struct {
 }
 
 type countList struct {
+	Metadata struct {
+		Continue string `json:"continue"`
+	} `json:"metadata"`
 	Items []struct{} `json:"items"`
 }
 
@@ -322,24 +326,28 @@ func (client *Client) fetchMetrics(ctx context.Context, summary *Summary) error 
 	return nil
 }
 
-func (client *Client) fetchIngresses(ctx context.Context, summary *Summary) error {
-	ingresses := new(countList)
+func (client *Client) countGatewayRoutes(ctx context.Context, resource string) (*int, error) {
+	const endpoint = "/apis/gateway.networking.k8s.io/v1/"
 
-	err := client.getJSON(ctx, "/apis/networking.k8s.io/v1/ingresses?limit=500", ingresses)
-	if err != nil {
-		return err
+	count := 0
+	query := url.Values{"limit": {"500"}}
+
+	for {
+		page := new(countList)
+
+		err := client.getJSON(ctx, endpoint+resource+"?"+query.Encode(), page)
+		if err != nil {
+			return nil, err
+		}
+
+		count += len(page.Items)
+
+		if page.Metadata.Continue == "" {
+			return &count, nil
+		}
+
+		query.Set("continue", page.Metadata.Continue)
 	}
-
-	summary.Ingresses = len(ingresses.Items)
-
-	routes := new(countList)
-
-	err = client.getJSON(ctx, "/apis/traefik.io/v1alpha1/ingressroutes?limit=500", routes)
-	if err == nil {
-		summary.IngressRoutes = len(routes.Items)
-	}
-
-	return nil
 }
 
 // parseCPUMillis converts a Kubernetes CPU quantity to millicores.
