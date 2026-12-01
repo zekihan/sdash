@@ -1,4 +1,4 @@
-import type { CrowdSec, Gatus, Kubernetes, Pbs, Proxmox, TrueNAS } from "../types";
+import type { CrowdSec, Argus, Kubernetes, Pbs, Proxmox, TrueNAS } from "../types";
 import { formatBytes } from "../lib/format";
 import { ChevronDownIcon } from "./icons";
 import { StatusDot } from "./StatusBits";
@@ -439,43 +439,42 @@ export function EnvironBlock({ sensors }: { sensors: { id: string; label: string
   );
 }
 
-export function GatusBlock({ gatus, expanded, onToggle }: { gatus: Gatus; expanded: boolean; onToggle: () => void }) {
+export function ArgusBlock({ argus, expanded, onToggle }: { argus: Argus; expanded: boolean; onToggle: () => void }) {
   return (
     <div className="min-w-0">
-      <BlockLabel>gatus · endpoint checks</BlockLabel>
+      <BlockLabel>argus · checks</BlockLabel>
       <button type="button" onClick={onToggle} className="mt-1 flex items-center gap-2 text-left" aria-expanded={expanded}>
         <span className="font-mono stat-value text-[34px] leading-none font-medium tracking-tight text-ink">
-          {gatus.up}
-          <span className="text-lg text-ink-3">/{gatus.total} up</span>
+          {argus.up}
+          <span className="text-lg text-ink-3">/{argus.total} up</span>
         </span>
         <ChevronDownIcon size={16} className={`text-ink-3 transition-transform ${expanded ? "rotate-180" : ""}`} />
       </button>
       <p className="mt-1.5 text-[13px] text-ink-2">
-        {gatus.down > 0 ? <span className="text-down">{gatus.down} failing checks</span> : "All checks passing"}
+        {argus.down > 0 ? <span className="text-down">{argus.down} failing checks</span> : "All checks passing"}
       </p>
     </div>
   );
 }
 
-export function GatusDetail({ gatus }: { gatus: Gatus }) {
-  if (!gatus.available) return null;
-  const shown = gatus.endpoints.filter((endpoint) => !endpoint.up);
-  const list = shown.length > 0 ? shown : gatus.endpoints;
+export function ArgusDetail({ argus }: { argus: Argus }) {
+  if (!argus.available) return null;
   return (
     <div className="rise overflow-x-auto border-t border-line">
       <table className="w-full text-left text-[13px]">
         <thead>
           <tr className="font-mono text-[11px] text-ink-3">
-            <th className="px-4 py-2 font-normal">endpoint</th>
+            <th className="px-4 py-2 font-normal">check</th>
             <th className="px-4 py-2 font-normal">group</th>
             <th className="px-4 py-2 font-normal">state</th>
             <th className="px-4 py-2 font-normal">latency</th>
-            <th className="px-4 py-2 font-normal">uptime</th>
+            <th className="px-4 py-2 font-normal">7-day uptime</th>
+            <th className="px-4 py-2 font-normal">last failure</th>
           </tr>
         </thead>
         <tbody>
-          {list.map((endpoint) => (
-            <tr key={`${endpoint.group}-${endpoint.name}`} className="border-t border-line/60">
+          {argus.endpoints.map((endpoint) => (
+            <tr key={JSON.stringify([endpoint.group, endpoint.name])} className="border-t border-line/60">
               <td className="px-4 py-2 font-medium text-ink">{endpoint.name}</td>
               <td className="px-4 py-2 text-ink-2">{endpoint.group}</td>
               <td className="px-4 py-2">
@@ -483,18 +482,27 @@ export function GatusDetail({ gatus }: { gatus: Gatus }) {
                   <StatusDot state={endpoint.up ? "up" : "down"} />
                   <span className={endpoint.up ? "text-ink-2" : "text-down"}>{endpoint.up ? "up" : "down"}</span>
                 </span>
+                {endpoint.failures?.map(({ dimension, reason, since }) => (
+                  <div key={dimension} className="mt-1 text-xs text-ink-2">
+                    {dimension}: {reason} · since <time dateTime={since}>{new Date(since).toLocaleString()}</time>
+                  </div>
+                ))}
               </td>
-              <td className="px-4 py-2 font-mono text-[12px] text-ink-3">{endpoint.latencyMs}ms</td>
-              <td className="px-4 py-2 font-mono text-[12px] text-ink-3">{endpoint.uptime.toFixed(1)}%</td>
+              <td className="px-4 py-2 font-mono text-[12px] text-ink-3">
+                {endpoint.latencyMs === null ? "—" : `${Number(endpoint.latencyMs.toFixed(1))}ms`}
+              </td>
+              <td className="px-4 py-2 font-mono text-[12px] text-ink-3">
+                {endpoint.uptime === null ? "—" : `${endpoint.uptime.toFixed(1)}%`}
+              </td>
+              <td className="px-4 py-2 font-mono text-[12px] text-ink-3">
+                {endpoint.lastFailureAt === null ? "—" : (
+                  <time dateTime={endpoint.lastFailureAt}>{new Date(endpoint.lastFailureAt).toLocaleString()}</time>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
-      {shown.length === 0 && (
-        <p className="border-t border-line px-4 py-2 font-mono text-[11px] text-ink-3">
-          showing all endpoints — none are down
-        </p>
-      )}
     </div>
   );
 }

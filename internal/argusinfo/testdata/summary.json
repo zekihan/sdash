@@ -1,0 +1,64 @@
+{
+  "asOf": "2026-12-01T12:00:00Z",
+  "items": [
+    {
+      "collection": "probes/core",
+      "item": "web",
+      "group": "probes/core",
+      "healthy": true,
+      "observedAt": "2026-12-01T11:59:52Z",
+      "incidentState": "none",
+      "lastLatencyMs": 5.25,
+      "uptime": 0.992,
+      "observedSeconds": 604800,
+      "lastFailureAt": "2026-12-01T11:12:00Z",
+      "failures24h": 1
+    },
+    {
+      "collection": "longhorn/volumes",
+      "item": "monitoring/db",
+      "group": "longhorn",
+      "healthy": false,
+      "failures": [
+        {
+          "dimension": "robustness",
+          "reason": "degraded",
+          "since": "2026-12-01T11:47:00Z"
+        },
+        {
+          "dimension": "attach",
+          "reason": "detached",
+          "since": "2026-12-01T11:50:00Z"
+        }
+      ],
+      "observedAt": "2026-12-01T11:59:52Z",
+      "incidentId": "12",
+      "incidentState": "firing",
+      "lastLatencyMs": null,
+      "uptime": 0.5,
+      "observedSeconds": 3600,
+      "lastFailureAt": "2026-12-01T11:59:52Z",
+      "failures24h": 13
+    },
+    {
+      "collection": "internet",
+      "item": "",
+      "group": "internet",
+      "healthy": false,
+      "failures": [
+        {
+          "dimension": "collection",
+          "reason": "pending",
+          "since": "2026-12-01T11:58:00Z"
+        }
+      ],
+      "incidentState": "none",
+      "lastLatencyMs": null,
+      "uptime": null,
+      "observedSeconds": 0,
+      "lastFailureAt": null,
+      "failures24h": 0
+    }
+  ],
+  "historyAvailable": true
+}

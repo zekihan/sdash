@@ -57,10 +57,12 @@ crowdsec:
     enabled: false
 #    url: http://crowdsec-service.crowdsec.svc.cluster.local:8080
 #    apiKey: ""
-# Gatus widget: endpoint check summary from your Gatus instance.
-gatus:
+# Argus widget: check summary from your Argus instance.
+argus:
     enabled: false
-#    url: http://gatus.gatus.svc.cluster.local:8080
+#    url: https://argus.argus.svc.cluster.local:8443/v1/summary
+#    caFile: /etc/argus/ca/ca.crt
+#    tokenFile: /etc/argus/auth/token
 # Write actions (Argo sync, rollout restart, Proxmox guest start,
 # Wake-on-LAN, Home Assistant toggles). Off unless enabled; each also needs
 # its own write credential/RBAC (see README).

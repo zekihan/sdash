@@ -17,9 +17,9 @@ import (
 	"github.com/zekihan/sdash/config"
 	"github.com/zekihan/sdash/config/dashboard"
 	"github.com/zekihan/sdash/internal/appwidgets"
+	"github.com/zekihan/sdash/internal/argusinfo"
 	"github.com/zekihan/sdash/internal/crowdsecinfo"
 	"github.com/zekihan/sdash/internal/dockerinfo"
-	"github.com/zekihan/sdash/internal/gatusinfo"
 	"github.com/zekihan/sdash/internal/health"
 	"github.com/zekihan/sdash/internal/icon"
 	"github.com/zekihan/sdash/internal/kubeinfo"
@@ -52,7 +52,7 @@ type Deps struct {
 	TrueNAS   *truenasinfo.Client
 	CrowdSec  *crowdsecinfo.Client
 	Prefs     *PreferenceStore
-	Gatus     *gatusinfo.Client
+	Argus     *argusinfo.Client
 	Widgets   *appwidgets.Provider
 	StartedAt time.Time
 }
@@ -147,7 +147,7 @@ func (srv *Server) routes() {
 	srv.mux.Handle("GET /api/arr/lookup", protected(srv.handleArrLookup))
 	srv.mux.Handle("GET /api/jellyfin/image/{id}", protected(srv.handleJellyfinImage))
 	srv.mux.Handle("GET /api/immich/thumbnail/{id}", protected(srv.handleImmichThumbnail))
-	srv.mux.Handle("GET /api/gatus", protected(srv.handleGatus))
+	srv.mux.Handle("GET /api/gatus", protected(srv.handleArgus))
 	srv.mux.Handle("GET /api/service-widgets", protected(srv.handleServiceWidgets))
 	srv.mux.Handle("GET /api/events", protected(srv.handleEvents))
 	srv.mux.Handle("POST /api/logout", protected(srv.handleLogout))
@@ -202,7 +202,7 @@ type featuresDTO struct {
 	CrowdSec   bool `json:"crowdsec"`
 	Actions    bool `json:"actions"`
 	PrefsSync  bool `json:"prefsSync"`
-	Gatus      bool `json:"gatus"`
+	Argus      bool `json:"gatus"`
 	Widgets    bool `json:"widgets"`
 }
 
@@ -292,7 +292,7 @@ func (srv *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			CrowdSec:   srv.deps.CrowdSec != nil,
 			Actions:    srv.deps.Config.Actions.Enabled,
 			PrefsSync:  srv.deps.Prefs != nil,
-			Gatus:      srv.deps.Gatus != nil,
+			Argus:      srv.deps.Argus != nil,
 			Widgets:    srv.deps.Widgets != nil && srv.deps.Widgets.Enabled(),
 		},
 		Groups: groups,

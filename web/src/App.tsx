@@ -4,7 +4,7 @@ import type {
   Dashboard,
   DockerInfo,
   CrowdSec,
-  Gatus,
+  Argus,
   Kubernetes,
   Me,
   MediaRailData as MediaRailType,
@@ -35,8 +35,8 @@ import { ClockBlock, DockerBlock, DockerList, ServicesBlock, SystemBlock, Weathe
 import {
   CrowdSecBlock,
   EnvironBlock,
-  GatusBlock,
-  GatusDetail,
+  ArgusBlock,
+  ArgusDetail,
   KubernetesBlock,
   KubernetesDetail,
   PbsBlock,
@@ -68,7 +68,7 @@ export default function App() {
   const [truenas, setTruenas] = useState<TrueNAS | null>(null);
   const [pbs, setPbs] = useState<Pbs | null>(null);
   const [crowdsec, setCrowdsec] = useState<CrowdSec | null>(null);
-  const [gatusData, setGatusData] = useState<Gatus | null>(null);
+  const [argusData, setArgusData] = useState<Argus | null>(null);
   const [calendar, setCalendar] = useState<CalendarData | null>(null);
   const [mediaRail, setMediaRail] = useState<MediaRailType | null>(null);
   const [serviceWidgets, setServiceWidgets] = useState<Record<string, ServiceWidget>>({});
@@ -82,7 +82,7 @@ export default function App() {
     { feature: "truenas", intervalMs: 60000, load: createWidgetLoader(api.truenas, setTruenas) },
     { feature: "pbs", intervalMs: 60000, load: createWidgetLoader(api.pbs, setPbs) },
     { feature: "crowdsec", intervalMs: 30000, load: createWidgetLoader(api.crowdsec, setCrowdsec) },
-    { feature: "gatus", intervalMs: 30000, load: createWidgetLoader(api.gatus, setGatusData) },
+    { feature: "gatus", intervalMs: 30000, load: createWidgetLoader(api.argus, setArgusData) },
     { feature: "widgets", intervalMs: 30000, load: loadServiceWidgets },
     { feature: "widgets", intervalMs: 300000, load: createWidgetLoader(api.calendar, setCalendar) },
     { feature: "widgets", intervalMs: 600000, load: createWidgetLoader(api.mediaRail, setMediaRail) },
@@ -98,7 +98,7 @@ export default function App() {
   const prefsSyncTimer = useRef<number | null>(null);
   const prefsSyncWarned = useRef(false);
   const [prefsSync, setPrefsSync] = useState(false);
-  const [gatusOpen, setGatusOpen] = useState(false);
+  const [argusOpen, setArgusOpen] = useState(false);
   const [groupFilter, setGroupFilter] = useState<string>("all");
   const [downOnly, setDownOnly] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -580,13 +580,13 @@ export default function App() {
                   ? [<CrowdSecBlock key="crowdsec" crowdsec={crowdsec} />]
                   : []),
                 ...(haSensors.length > 0 ? [<EnvironBlock key="environ" sensors={haSensors} />] : []),
-                ...(features.gatus && gatusData?.available
+                ...(features.gatus && argusData?.available
                   ? [
-                      <GatusBlock
-                        key="gatus"
-                        gatus={gatusData}
-                        expanded={gatusOpen}
-                        onToggle={() => setGatusOpen((v) => !v)}
+                      <ArgusBlock
+                        key="argus"
+                        argus={argusData}
+                        expanded={argusOpen}
+                        onToggle={() => setArgusOpen((v) => !v)}
                       />,
                     ]
                   : []),
@@ -624,7 +624,7 @@ export default function App() {
             )}
             {pbsOpen && pbs && <PbsDetail pbs={pbs} />}
             {truenasOpen && truenas && <TrueNASDetail truenas={truenas} />}
-            {gatusOpen && gatusData && <GatusDetail gatus={gatusData} />}
+            {argusOpen && argusData && <ArgusDetail argus={argusData} />}
             {dockerOpen && docker && <DockerList docker={docker} />}
           </section>
 
@@ -632,7 +632,7 @@ export default function App() {
             items={buildAttentionItems({
               services,
               kube,
-              gatusData,
+              argusData,
               proxmox,
               truenas,
               pbs,

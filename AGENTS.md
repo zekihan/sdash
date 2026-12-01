@@ -42,7 +42,7 @@ updates + an embedded React/TypeScript SPA (Vite + Tailwind, in `web/`).
 
 **`config.yaml`** (`config/config.go`) — app config: web server, logging, OIDC
 providers, dashboard reload, and the `health`/`system`/`docker`/`weather`/
-`kubernetes`/`proxmox`/`truenas`/`gatus`/`integrations` widget sections. Loaded once at startup as a singleton. Env overrides use the
+`kubernetes`/`proxmox`/`truenas`/`argus`/`integrations` widget sections. Loaded once at startup as a singleton. Env overrides use the
 `SDS__` prefix (e.g. `SDS__WEB_PORT`, `SDS__HEALTH_INTERVAL`); OIDC providers
 are keyed by name (`SDS__OIDC_<NAME>_<FIELD>`).
 
@@ -70,7 +70,7 @@ unkeyed services to `others`, creates missing groups, sorts per
 - `internal/kubeinfo` — dependency-free Kubernetes REST summary (nodes,
   pods, deployments, Argo CD applications); in-cluster SA or kubeconfig
   (token or client-cert; exec plugins unsupported).
-- `internal/gatusinfo` — Gatus `/api/v1/endpoints/statuses` reducer.
+- `internal/argusinfo` — Argus `/v1/summary` adapter using a CA bundle and consumer token file.
 - `internal/proxmoxinfo` — Proxmox VE `/cluster/resources` summary (nodes,
   guests, shared storage deduped) with a PVEAuditor API token.
 - `internal/truenasinfo` — TrueNAS REST v2 summary (system info, pools,

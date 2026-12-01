@@ -31,7 +31,7 @@ function attentionFor(pbs) {
     pbs,
     services: [],
     kube: null,
-    gatusData: null,
+    argusData: null,
     proxmox: null,
     truenas: null,
     actionsEnabled: false,

@@ -38,6 +38,7 @@ var (
 	ErrInvalidSessionTimeout = errors.New(
 		"sessionTimeout must be a whole number of seconds between 1s and 720h",
 	)
+	ErrUnknownArgusField     = errors.New("unknown Argus configuration field")
 	ErrInvalidConfigDocument = errors.New(
 		"config must contain exactly one YAML mapping (use {} for defaults)",
 	)
@@ -54,7 +55,7 @@ type Config struct {
 	Actions      ActionsConfig          `yaml:"actions"      env:", prefix=ACTIONS_"`
 	Preferences  PreferencesConfig      `yaml:"preferences"  env:", prefix=PREFERENCES_"`
 	Docker       DockerConfig           `yaml:"docker"       env:", prefix=DOCKER_"`
-	Gatus        GatusConfig            `yaml:"gatus"        env:", prefix=GATUS_"`
+	Argus        ArgusConfig            `yaml:"argus"        env:", prefix=ARGUS_"`
 	WebConfig    WebConfig              `yaml:"web"          env:", prefix=WEB_"`
 	LogConfig    LogConfig              `yaml:"log"          env:", prefix=LOG_"`
 	Weather      WeatherConfig          `yaml:"weather"      env:", prefix=WEATHER_"`
@@ -131,10 +132,38 @@ type PreferencesConfig struct {
 	Enabled bool   `yaml:"enabled" env:"ENABLED"`
 }
 
-// GatusConfig controls the optional Gatus status widget.
-type GatusConfig struct {
-	URL     string `yaml:"url"     env:"URL"`
-	Enabled bool   `yaml:"enabled" env:"ENABLED"`
+// ArgusConfig controls the optional Argus status widget.
+type ArgusConfig struct {
+	URL       string `yaml:"url"       env:"URL"`
+	CAFile    string `yaml:"caFile"    env:"CA_FILE"`
+	TokenFile string `yaml:"tokenFile" env:"TOKEN_FILE"`
+	Enabled   bool   `yaml:"enabled"   env:"ENABLED"`
+}
+
+func (cfg *ArgusConfig) UnmarshalYAML(node *yaml.Node) error {
+	var keys map[string]yaml.Node
+
+	err := node.Decode(&keys)
+	if err != nil {
+		return fmt.Errorf("decode Argus configuration keys: %w", err)
+	}
+
+	for key := range keys {
+		switch key {
+		case "enabled", "url", "caFile", "tokenFile":
+		default:
+			return ErrUnknownArgusField
+		}
+	}
+
+	type fields ArgusConfig
+
+	err = node.Decode((*fields)(cfg))
+	if err != nil {
+		return fmt.Errorf("decode Argus configuration: %w", err)
+	}
+
+	return nil
 }
 
 // IntegrationsConfig holds per-application API credentials for the service
@@ -470,7 +499,7 @@ func GetDefaultConfig() *Config {
 	cfg.Kubernetes.ArgocdNamespace = "argocd"
 	cfg.PBS.Node = "localhost"
 	cfg.Preferences.Enabled = true
-	cfg.Gatus.Enabled = false
+	cfg.Argus.Enabled = false
 	cfg.Weather.Enabled = false
 	cfg.Weather.Units = "metric"
 

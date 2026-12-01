@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestGetDefaultConfig(t *testing.T) {
@@ -465,5 +467,31 @@ func TestIntegrationConfig_Ready(t *testing.T) {
 				t.Errorf("Ready() = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestArgusConfigRejectsUnknownKeys(t *testing.T) {
+	t.Parallel()
+
+	cfg := GetDefaultConfig()
+
+	err := yaml.Unmarshal([]byte(`argus:
+  enabled: true
+  url: https://argus.example/v1/summary
+  caFile: /etc/argus/ca.pem
+  tokenFile: /etc/argus/token
+`), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !cfg.Argus.Enabled || cfg.Argus.URL != "https://argus.example/v1/summary" ||
+		cfg.Argus.CAFile != "/etc/argus/ca.pem" || cfg.Argus.TokenFile != "/etc/argus/token" {
+		t.Errorf("Argus configuration = %+v", cfg.Argus)
+	}
+
+	err = yaml.Unmarshal([]byte("argus: {token: unexpected}"), cfg)
+	if !errors.Is(err, ErrUnknownArgusField) {
+		t.Fatalf("expected unknown configuration field error, got %v", err)
 	}
 }
