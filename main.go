@@ -24,9 +24,9 @@ import (
 	"github.com/zekihan/sdash/config"
 	"github.com/zekihan/sdash/config/dashboard"
 	"github.com/zekihan/sdash/internal/appwidgets"
+	"github.com/zekihan/sdash/internal/argusinfo"
 	"github.com/zekihan/sdash/internal/crowdsecinfo"
 	"github.com/zekihan/sdash/internal/dockerinfo"
-	"github.com/zekihan/sdash/internal/gatusinfo"
 	"github.com/zekihan/sdash/internal/health"
 	"github.com/zekihan/sdash/internal/icon"
 	"github.com/zekihan/sdash/internal/kubeinfo"
@@ -153,6 +153,15 @@ func buildDeps(ctx context.Context, cfg *config.Config, monitor *health.Monitor)
 		deps.Proxmox = proxmoxinfo.New(cfg.Proxmox)
 	}
 
+	if cfg.Argus.Enabled {
+		argusClient, argusErr := argusinfo.New(cfg.Argus.URL, cfg.Argus.CAFile, cfg.Argus.TokenFile)
+		if argusErr != nil {
+			slog.WarnContext(ctx, "Argus widget unavailable", slog.Any("error", argusErr))
+		} else {
+			deps.Argus = argusClient
+		}
+	}
+
 	enableInfraWidgets(cfg, deps)
 
 	return deps
@@ -174,10 +183,6 @@ func enableInfraWidgets(cfg *config.Config, deps *server.Deps) {
 
 	if cfg.Preferences.Enabled {
 		deps.Prefs = server.NewPreferenceStore(preferencesPath(cfg))
-	}
-
-	if cfg.Gatus.Enabled && cfg.Gatus.URL != "" {
-		deps.Gatus = gatusinfo.New(cfg.Gatus.URL)
 	}
 }
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Gatus, Kubernetes, Pbs, Proxmox, Service, TrueNAS } from "../types";
+import type { Argus, Kubernetes, Pbs, Proxmox, Service, TrueNAS } from "../types";
 import { humanizeHealthError } from "../lib/format";
 import { StatusDot } from "./StatusBits";
 import { ActionButton } from "./ClusterWidgets";
@@ -44,7 +44,7 @@ function failingSince(service: Service): string {
 interface Inputs {
   services: Service[];
   kube: Kubernetes | null;
-  gatusData: Gatus | null;
+  argusData: Argus | null;
   proxmox: Proxmox | null;
   truenas: TrueNAS | null;
   pbs: Pbs | null;
@@ -146,14 +146,17 @@ export function buildAttentionItems(input: Inputs): AttentionItem[] {
     }
   }
 
-  if (input.gatusData?.available) {
-    for (const endpoint of input.gatusData.endpoints.filter((e) => !e.up)) {
+  if (input.argusData?.available) {
+    for (const endpoint of input.argusData.endpoints.filter((e) => !e.up)) {
       items.push({
-        id: `gatus-${endpoint.group}-${endpoint.name}`,
+        id: `argus-${JSON.stringify([endpoint.group, endpoint.name])}`,
         severity: "down",
-        source: "gatus",
+        source: "argus",
         label: endpoint.name,
-        detail: `${endpoint.group} · uptime ${endpoint.uptime.toFixed(0)}%`,
+        detail: [
+          endpoint.group,
+          ...(endpoint.failures ?? []).map(({ dimension, reason }) => `${dimension}: ${reason}`),
+        ].join(" · "),
       });
     }
   }

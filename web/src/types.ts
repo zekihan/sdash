@@ -234,8 +234,16 @@ export interface TrueNAS {
   available: boolean;
 }
 
-export interface Gatus {
-  endpoints: { name: string; group: string; uptime: number; latencyMs: number; up: boolean }[];
+export interface Argus {
+  endpoints: {
+    name: string;
+    group: string;
+    up: boolean;
+    uptime: number | null;
+    latencyMs: number | null;
+    lastFailureAt: string | null;
+    failures?: { dimension: string; reason: string; since: string }[];
+  }[];
   total: number;
   up: number;
   down: number;

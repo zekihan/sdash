@@ -3,7 +3,7 @@ import type {
   CalendarData,
   Dashboard,
   DockerInfo,
-  Gatus,
+  Argus,
   CrowdSec,
   MediaRailData,
   Kubernetes,
@@ -83,7 +83,7 @@ export const api = {
       throw new ApiError(res.status, message);
     }
   },
-  gatus: () => getJSON<Gatus>("/api/gatus"),
+  argus: () => getJSON<Argus>("/api/gatus"),
   serviceWidgets: () => getJSON<Record<string, ServiceWidget>>("/api/service-widgets"),
   logout: async () => {
     await fetch("/api/logout", { method: "POST" });

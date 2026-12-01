@@ -8,8 +8,8 @@ import (
 
 	"github.com/zekihan/sdash/config/dashboard"
 	"github.com/zekihan/sdash/internal/appwidgets"
+	"github.com/zekihan/sdash/internal/argusinfo"
 	"github.com/zekihan/sdash/internal/crowdsecinfo"
-	"github.com/zekihan/sdash/internal/gatusinfo"
 	"github.com/zekihan/sdash/internal/kubeinfo"
 	"github.com/zekihan/sdash/internal/pbsinfo"
 	"github.com/zekihan/sdash/internal/proxmoxinfo"
@@ -173,9 +173,9 @@ func unavailableCrowdSec() *crowdsecinfo.Summary {
 	return summary
 }
 
-func (srv *Server) handleGatus(w http.ResponseWriter, r *http.Request) {
-	if srv.deps.Gatus == nil {
-		writeJSON(w, http.StatusOK, unavailableGatus())
+func (srv *Server) handleArgus(w http.ResponseWriter, r *http.Request) {
+	if srv.deps.Argus == nil {
+		writeJSON(w, http.StatusOK, unavailableArgus())
 
 		return
 	}
@@ -183,10 +183,10 @@ func (srv *Server) handleGatus(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), widgetTimeout)
 	defer cancel()
 
-	summary, err := srv.deps.Gatus.Summary(ctx)
+	summary, err := srv.deps.Argus.Summary(ctx)
 	if err != nil {
-		slog.WarnContext(r.Context(), "Gatus summary failed", slog.Any("error", err))
-		writeJSON(w, http.StatusOK, unavailableGatus())
+		slog.WarnContext(r.Context(), "Argus summary failed", slog.Any("error", err))
+		writeJSON(w, http.StatusOK, unavailableArgus())
 
 		return
 	}
@@ -194,9 +194,9 @@ func (srv *Server) handleGatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, summary)
 }
 
-func unavailableGatus() *gatusinfo.Summary {
-	summary := new(gatusinfo.Summary)
-	summary.Endpoints = []gatusinfo.Endpoint{}
+func unavailableArgus() *argusinfo.Summary {
+	summary := new(argusinfo.Summary)
+	summary.Endpoints = []argusinfo.Endpoint{}
 
 	return summary
 }

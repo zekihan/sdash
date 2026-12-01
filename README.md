@@ -7,9 +7,9 @@
 * **Service grid** grouped your way, from a single `dashboard.yaml` — icons, descriptions, tags, locations, clusters
 * **Live health checks** — the server probes every service on an interval: status dots, latency, uptime history and sparklines stream to the browser over SSE
 * **Command palette** (`⌘K` or `/`) — fuzzy-search services, run actions, or fall through to web search
-* **Widgets** — clock and greeting, service up/down summary, host CPU/memory/disk (Linux), Docker containers, Open-Meteo weather, Kubernetes + Argo CD cluster state, Proxmox VE hosts/guests/storage, TrueNAS pools, Gatus endpoint checks
+* **Widgets** — clock and greeting, service up/down summary, host CPU/memory/disk (Linux), Docker containers, Open-Meteo weather, Kubernetes + Argo CD cluster state, Proxmox VE hosts/guests/storage, TrueNAS pools, Argus checks
 * **Live service data** — Sonarr/Radarr queues, Jellyfin now-playing, qBittorrent speeds, Immich/Miniflux/Forgejo/Semaphore/Paperless/Syncthing stats and Home Assistant entities with toggles (server-side API keys)
-* **Needs-attention feed** — down services, failing pods, Argo drift, expiring certificates, degraded Longhorn volumes, pending node reboots, Gatus failures and failed backups in one list
+* **Needs-attention feed** — down services, failing pods, Argo drift, expiring certificates, degraded Longhorn volumes, pending node reboots, Argus failures and failed backups in one list
 * **Actions (opt-in)** — Argo sync, rollout restart, Proxmox guest start, Wake-on-LAN and Home Assistant toggles from the dashboard, behind `actions.enabled` and per-integration write credentials
 * **Synced preferences** — theme, favorites and layout stored on the server, following you across browsers
 * **Favorites & recents** — pin services, jump back to recent ones (stored per browser)
@@ -53,13 +53,18 @@ prefix (e.g. `SDS__WEB_PORT=8080`, `SDS__HEALTH_INTERVAL=15s`,
 | `kubernetes` | cluster widget: `enabled`, `kubeconfig` (empty = in-cluster, then `~/.kube/config`), `argocdNamespace` |
 | `proxmox` | Proxmox VE widget: `enabled`, `url` (any node), `apiToken` (`user@realm!id=secret`, PVEAuditor), `insecure` |
 | `truenas` | TrueNAS widget: `enabled`, `url`, `apiKey`, `insecure` |
-| `gatus` | Gatus widget: `enabled`, `url` |
+| `argus` | Argus widget: `enabled`, HTTPS `url` ending in `/v1/summary`, `caFile` (PEM bundle), `tokenFile` (consumer bearer token) |
 | `pbs` | Proxmox Backup Server widget: `enabled`, `url`, `node`, `apiToken` (Datastore.Audit), `insecure` |
 | `crowdsec` | CrowdSec bans widget: `enabled`, `url` (LAPI), `apiKey` (bouncer key) |
 | `actions` | write actions master switch: `enabled`, `wakeOnLan` hosts (name/mac/broadcast) |
 | `preferences` | server-side preference sync: `enabled`, `path` |
 | `integrations` | widget API credentials: `sonarr`/`radarr`/`jellyfin`/`qbittorrent` (username+password, optional when its WebUI bypasses auth for the dashboard)/`immich`/`miniflux`/`forgejo`/`semaphore`/`paperless`/`syncthing`/`homeassistant`, each with `url` + key |
 | `oidc` | sign-in providers keyed by name (`clientId`, `clientSecret`, `discoveryEndpoint`, `enabled`, `default`) |
+
+To move an existing Gatus widget to Argus, replace the `gatus` config section
+with `argus` and supply the summary URL, CA bundle and a dedicated token file.
+The environment equivalents are `SDS__ARGUS_ENABLED`, `SDS__ARGUS_URL`,
+`SDS__ARGUS_CA_FILE` and `SDS__ARGUS_TOKEN_FILE`.
 
 `CONFIG_PATH` / `CONFIG_DIR` select the file. To use the Docker widget, mount
 the socket read-only (`/var/run/docker.sock:/var/run/docker.sock:ro`) and set
@@ -122,7 +127,7 @@ JSON, same auth as the UI. `GET /api/ping` and `GET /api/health` are public.
 | `GET /api/kubernetes` | nodes, pod/deployment readiness, Argo CD sync + health |
 | `GET /api/proxmox` | Proxmox VE nodes, guests, storage |
 | `GET /api/truenas` | TrueNAS version, pools, alerts |
-| `GET /api/gatus` | Gatus endpoint up/down summary |
+| `GET /api/gatus` | Argus item health, failure reasons, latency and seven-day uptime |
 | `GET /api/service-widgets` | live per-service widget data (Sonarr/Radarr/Jellyfin/qBittorrent/Immich/Miniflux/Forgejo/Semaphore/Paperless/Syncthing/Home Assistant) |
 | `GET /api/calendar` | upcoming Sonarr/Radarr/Jellyfin calendar items |
 | `GET /api/media-rail` | recent Jellyfin media + Immich on-this-day photos |
