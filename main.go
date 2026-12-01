@@ -16,6 +16,7 @@ import (
 
 	"github.com/zekihan/go-commons/cookie"
 	"github.com/zekihan/go-commons/environment"
+	"github.com/zekihan/go-commons/log"
 	"github.com/zekihan/go-commons/metrics"
 	"github.com/zekihan/go-commons/middleware"
 	"github.com/zekihan/go-commons/utils"
@@ -64,10 +65,10 @@ func run() error {
 
 	cfg := config.GetConfigWithContext(ctx)
 
-	loggerConfig := new(utils.LoggerConfig)
+	loggerConfig := new(log.LoggerConfig)
 	loggerConfig.Level = cfg.LogConfig.Level
 	loggerConfig.AddSource = cfg.LogConfig.AddSource
-	utils.InitLogger(loggerConfig)
+	log.InitLogger(loggerConfig)
 
 	cookie.InitSecureCookie(cfg.WebConfig.GetHashKey(), cfg.WebConfig.GetBlockKey())
 	auth.Init(cfg)
