@@ -45,6 +45,102 @@ func TestCalendarMergesSonarrAndRadarr(t *testing.T) {
 	}
 }
 
+func TestCalendarStartsOnLocalCivilDay(t *testing.T) {
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name       string
+		location   *time.Location
+		start, end string
+	}{
+		{
+			"UTC+3", time.FixedZone("UTC+3", 3*60*60),
+			"2026-01-02T00:00:00+03:00", "2026-01-09T00:00:00+03:00",
+		},
+		{"spring forward", newYork, "2026-03-07T00:00:00-05:00", "2026-03-14T00:00:00-04:00"},
+		{"fall back", newYork, "2026-10-31T00:00:00-04:00", "2026-11-07T00:00:00-05:00"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			start, err := time.Parse(time.RFC3339, test.start)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			end, err := time.Parse(time.RFC3339, test.end)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			sonarr := calendarFixture(t, test.start, test.end, fmt.Sprintf(`[
+				{"series":{"title":"First episode"},"airDateUtc":%q},
+				{"series":{"title":"Outside window"},"airDateUtc":%q}
+			]`, start.UTC().Format(time.RFC3339), end.UTC().Format(time.RFC3339)))
+
+			previousDay := start.Add(-time.Minute).UTC().Format(time.RFC3339)
+			lastRelease := end.Add(-time.Minute).UTC().Format(time.RFC3339)
+			radarr := calendarFixture(t, test.start, test.end, fmt.Sprintf(`[
+				{"title":"Previous day","digitalRelease":%q},
+				{"title":"Last release","digitalRelease":%q},
+				{"title":"Outside window","digitalRelease":%q}
+			]`, previousDay, lastRelease, end.UTC().Format(time.RFC3339)))
+
+			integrations := new(config.IntegrationsConfig)
+			integrations.Sonarr = integrationWith(sonarr, "k")
+			integrations.Radarr = integrationWith(radarr, "k")
+
+			now := start.In(test.location).Add(time.Hour)
+
+			response := New(integrations).calendar(t.Context(), now)
+			if !response.Available || len(response.Items) != 2 {
+				t.Fatalf("calendar = %+v, want one item per source", response)
+			}
+
+			episode, movie := response.Items[0], response.Items[1]
+			if episode.Source != typeSonarr || episode.Title != "First episode" ||
+				movie.Source != typeRadarr || movie.Title != "Last release" {
+				t.Errorf(
+					"calendar items = %+v, want first episode and last release",
+					response.Items,
+				)
+			}
+		})
+	}
+}
+
+func calendarFixture(t *testing.T, start, end, body string) string {
+	t.Helper()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if query.Get("start") != start || query.Get("end") != end {
+			t.Errorf("calendar query = %s, want %s to %s", r.URL.RawQuery, start, end)
+		}
+
+		_, _ = fmt.Fprint(w, body)
+	}))
+	t.Cleanup(server.Close)
+
+	return server.URL
+}
+
+func TestCalendarCacheExpiresAtLocalMidnight(t *testing.T) {
+	location := time.FixedZone("UTC+3", 3*60*60)
+	midnight := time.Date(2026, time.January, 2, 0, 0, 0, 0, location)
+	provider := New(new(config.IntegrationsConfig))
+
+	previous := provider.calendar(t.Context(), midnight.Add(-2*time.Minute))
+	if provider.calendar(t.Context(), midnight.Add(-time.Minute)) != previous {
+		t.Fatal("calendar cache missed within the same local day")
+	}
+
+	if provider.calendar(t.Context(), midnight) == previous {
+		t.Fatal("calendar reused the previous day's cache after local midnight")
+	}
+}
+
 func TestMediaRailAndLookupAdd(t *testing.T) {
 	jellyfin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

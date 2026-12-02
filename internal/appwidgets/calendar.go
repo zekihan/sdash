@@ -3,6 +3,7 @@ package appwidgets
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"sort"
 	"sync"
 	"time"
@@ -11,7 +12,6 @@ import (
 )
 
 const (
-	dayDuration   = 24 * time.Hour
 	calendarDays  = 7
 	calendarCache = 5 * time.Minute
 )
@@ -54,8 +54,17 @@ type radarrCalendarMovie struct {
 // Calendar returns the next week's Sonarr episodes and Radarr releases,
 // cached briefly. Unconfigured sources are skipped.
 func (provider *Provider) Calendar(ctx context.Context) *CalendarResponse {
+	return provider.calendar(ctx, time.Now())
+}
+
+func (provider *Provider) calendar(ctx context.Context, now time.Time) *CalendarResponse {
+	year, month, day := now.Date()
+	start := time.Date(year, month, day, 0, 0, 0, 0, now.Location())
+	end := start.AddDate(0, 0, calendarDays)
+
 	provider.mu.Lock()
-	if provider.calendarCache != nil && time.Since(provider.calendarAt) < calendarCache {
+	if provider.calendarCache != nil && !provider.calendarAt.Before(start) &&
+		now.Sub(provider.calendarAt) < calendarCache {
 		cached := provider.calendarCache
 		provider.mu.Unlock()
 
@@ -65,9 +74,6 @@ func (provider *Provider) Calendar(ctx context.Context) *CalendarResponse {
 
 	response := new(CalendarResponse)
 	response.Items = []CalendarItem{}
-
-	start := time.Now().Truncate(dayDuration)
-	end := start.Add(calendarDays * dayDuration)
 
 	var (
 		mu        sync.Mutex
@@ -110,7 +116,7 @@ func (provider *Provider) Calendar(ctx context.Context) *CalendarResponse {
 	provider.mu.Lock()
 	if ctx.Err() == nil {
 		provider.calendarCache = response
-		provider.calendarAt = time.Now()
+		provider.calendarAt = now
 	}
 	provider.mu.Unlock()
 
@@ -122,8 +128,7 @@ func (provider *Provider) sonarrCalendar(
 	integration config.IntegrationConfig,
 	start, end time.Time,
 ) ([]CalendarItem, error) {
-	path := fmt.Sprintf("/api/v3/calendar?start=%s&end=%s&includeSeries=true",
-		start.Format(time.DateOnly), end.Format(time.DateOnly))
+	path := "/api/v3/calendar?" + calendarQuery(start, end) + "&includeSeries=true"
 
 	var episodes []sonarrCalendarEpisode
 
@@ -135,6 +140,10 @@ func (provider *Provider) sonarrCalendar(
 	items := make([]CalendarItem, 0, len(episodes))
 
 	for _, episode := range episodes {
+		if episode.AirDateUTC.Before(start) || !episode.AirDateUTC.Before(end) {
+			continue
+		}
+
 		item := new(CalendarItem)
 		item.Title = episode.Series.Title
 		item.Detail = fmt.Sprintf(
@@ -157,8 +166,7 @@ func (provider *Provider) radarrCalendar(
 	integration config.IntegrationConfig,
 	start, end time.Time,
 ) ([]CalendarItem, error) {
-	path := fmt.Sprintf("/api/v3/calendar?start=%s&end=%s",
-		start.Format(time.DateOnly), end.Format(time.DateOnly))
+	path := "/api/v3/calendar?" + calendarQuery(start, end)
 
 	var movies []radarrCalendarMovie
 
@@ -190,6 +198,11 @@ func (provider *Provider) radarrCalendar(
 	}
 
 	return items, nil
+}
+
+func calendarQuery(start, end time.Time) string {
+	return "start=" + url.QueryEscape(start.Format(time.RFC3339)) +
+		"&end=" + url.QueryEscape(end.Format(time.RFC3339))
 }
 
 func movieRelease(movie radarrCalendarMovie, start, end time.Time) (time.Time, string) {
