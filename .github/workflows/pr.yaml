@@ -23,7 +23,7 @@ jobs:
   checks:
     uses: zekihan/release-workflows/.github/workflows/go-checks.yaml@d3b7fb3cf29c885c25726ccb86d61a208a411dec # main
     with:
-      node-version: '24.23.0' # renovate: depName=node datasource=node-version versioning=node
+      node-version: '26.14.0' # renovate: depName=node datasource=node-version versioning=node
       node-cache-dependency-path: web/package-lock.json
       prepare-command: |
         node .github/scripts/check_node_version.mjs
