@@ -80,7 +80,7 @@ type Client struct {
 func New(cfg config.TrueNASConfig) *Client {
 	tlsConfig := new(tls.Config)
 	tlsConfig.MinVersion = tls.VersionTLS12
-	tlsConfig.InsecureSkipVerify = cfg.Insecure
+	tlsConfig.InsecureSkipVerify = cfg.Insecure //nolint:gosec // operator opt-in for self-signed certificates
 
 	transport := new(http.Transport)
 	transport.TLSClientConfig = tlsConfig
