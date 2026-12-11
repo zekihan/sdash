@@ -121,7 +121,8 @@ func New(cfg config.HealthConfig, targets func() []*dashboard.Service) *Monitor 
 	base.MaxIdleConnsPerHost = maxIdleConnsPerHost
 
 	tlsConfig := new(tls.Config)
-	tlsConfig.InsecureSkipVerify = true
+	tlsConfig.MinVersion = tls.VersionTLS12
+	tlsConfig.InsecureSkipVerify = true //nolint:gosec // only for services with health insecure set
 
 	insecureTransport := base.Clone()
 	insecureTransport.TLSClientConfig = tlsConfig

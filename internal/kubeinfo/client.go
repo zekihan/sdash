@@ -72,7 +72,7 @@ func newClient(cfg config.KubernetesConfig, accountDir string) (*Client, error) 
 
 	tlsConfig := new(tls.Config)
 	tlsConfig.MinVersion = tls.VersionTLS12
-	tlsConfig.InsecureSkipVerify = transport.insecure
+	tlsConfig.InsecureSkipVerify = transport.insecure //nolint:gosec // operator-set kubeconfig insecure-skip-tls-verify
 
 	if len(transport.caData) > 0 {
 		pool := x509.NewCertPool()
