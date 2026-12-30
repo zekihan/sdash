@@ -21,6 +21,7 @@ import (
 
 	"github.com/zekihan/sdash/config"
 	"github.com/zekihan/sdash/config/dashboard"
+	"github.com/zekihan/sdash/internal/refresh"
 )
 
 const (
@@ -86,6 +87,9 @@ type Provider struct {
 	calendarCache *CalendarResponse
 	mediaCache    *MediaRail
 	integrations  config.IntegrationsConfig
+	widgetOrder   refresh.Order
+	calendarOrder refresh.Order
+	mediaOrder    refresh.Order
 	mu            sync.Mutex
 }
 
@@ -135,12 +139,14 @@ func (provider *Provider) ForServices(
 
 		return cached
 	}
+
+	sequence := provider.widgetOrder.Start()
 	provider.mu.Unlock()
 
 	fresh := provider.fetchAll(ctx, services)
 
 	provider.mu.Lock()
-	if ctx.Err() == nil {
+	if provider.widgetOrder.Accept(ctx, sequence) {
 		provider.cached = fresh
 		provider.at = time.Now()
 	}

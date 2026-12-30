@@ -76,6 +76,8 @@ func (provider *Provider) MediaRail(ctx context.Context) *MediaRail {
 
 		return cached
 	}
+
+	sequence := provider.mediaOrder.Start()
 	provider.mu.Unlock()
 
 	rail := new(MediaRail)
@@ -115,7 +117,7 @@ func (provider *Provider) MediaRail(ctx context.Context) *MediaRail {
 	waitGroup.Wait()
 
 	provider.mu.Lock()
-	if ctx.Err() == nil {
+	if provider.mediaOrder.Accept(ctx, sequence) {
 		provider.mediaCache = rail
 		provider.mediaAt = time.Now()
 	}
