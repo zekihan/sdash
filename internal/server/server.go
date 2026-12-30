@@ -217,7 +217,7 @@ func (srv *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 
 	var statuses map[string]*health.Status
 	if srv.deps.Monitor != nil {
-		statuses = srv.deps.Monitor.Snapshot()
+		statuses = srv.deps.Monitor.SnapshotFor(cfg.ServicesList)
 	}
 
 	byGroup := make(map[string][]serviceDTO)
