@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createDashboardLoader, dashboardServices } from "../src/lib/dashboardLoader.ts";
+import { createDashboardLoader, dashboardFilter, dashboardServices } from "../src/lib/dashboardLoader.ts";
 
 function dashboard(title, state, entity = "light.room") {
   const service = {
@@ -97,4 +97,20 @@ test("stream resync only reloads service widgets when the definitions changed", 
   assert.equal(requests, 0);
   await loader.loadDashboard(reload);
   assert.equal(requests, 1);
+});
+
+test("reload preserves existing filters and clears selections with no matching control", () => {
+  const data = dashboard("Current", "up");
+  data.groups[0].key = "media";
+  data.features.health = true;
+  const group = { group: "media", downOnly: false };
+  const down = { group: "all", downOnly: true };
+  const all = { group: "all", downOnly: false };
+
+  assert.deepEqual(dashboardFilter(data, group), group);
+  assert.deepEqual(dashboardFilter(data, down), down);
+  data.groups[0].key = "library";
+  data.features.health = false;
+  assert.deepEqual(dashboardFilter(data, group), all);
+  assert.deepEqual(dashboardFilter(data, down), all);
 });

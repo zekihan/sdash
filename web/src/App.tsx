@@ -18,7 +18,7 @@ import type {
   Weather,
 } from "./types";
 import { ApiError, api, onUnauthorized, subscribeEvents } from "./lib/api";
-import { createDashboardLoader, dashboardServices } from "./lib/dashboardLoader";
+import { createDashboardLoader, dashboardFilter, dashboardServices } from "./lib/dashboardLoader";
 import { createWidgetLoader, createWidgetPoller } from "./lib/widgetLoader";
 import {
   applyTheme,
@@ -101,8 +101,7 @@ export default function App() {
   const prefsSyncWarned = useRef(false);
   const [prefsSync, setPrefsSync] = useState(false);
   const [argusOpen, setArgusOpen] = useState(false);
-  const [groupFilter, setGroupFilter] = useState<string>("all");
-  const [downOnly, setDownOnly] = useState(false);
+  const [{ group: groupFilter, downOnly }, setFilter] = useState({ group: "all", downOnly: false });
   const [pendingRefreshes, setPendingRefreshes] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
@@ -139,6 +138,7 @@ export default function App() {
   const [{ loadDashboard, loadHealth, receiveHealth }] = useState(() =>
     createDashboardLoader(api, (data, widgetsChanged) => {
       setDashboard(data);
+      setFilter((current) => dashboardFilter(data, current));
       document.title = data.settings.title;
       if (widgetsChanged) {
         loadServiceWidgets.invalidate();
@@ -274,8 +274,7 @@ export default function App() {
   );
 
   const showDownServices = useCallback(() => {
-    setGroupFilter("all");
-    setDownOnly(true);
+    setFilter({ group: "all", downOnly: true });
     requestAnimationFrame(() => {
       document.getElementById("service-filters")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
@@ -654,14 +653,14 @@ export default function App() {
           )}
 
           <nav id="service-filters" className="mt-8 flex flex-wrap items-center gap-1.5 scroll-mt-20" aria-label="Filter by group">
-            <FilterChip active={groupFilter === "all" && !downOnly} onClick={() => { setGroupFilter("all"); setDownOnly(false); }}>
+            <FilterChip active={groupFilter === "all" && !downOnly} onClick={() => setFilter({ group: "all", downOnly: false })}>
               All
             </FilterChip>
             {dashboard.groups.map((group) => (
               <FilterChip
                 key={group.key}
                 active={groupFilter === group.key && !downOnly}
-                onClick={() => { setGroupFilter(group.key); setDownOnly(false); }}
+                onClick={() => setFilter({ group: group.key, downOnly: false })}
               >
                 {group.title}
               </FilterChip>
@@ -669,10 +668,7 @@ export default function App() {
             {features.health && (
               <FilterChip
                 active={downOnly}
-                onClick={() => {
-                  if (!downOnly) setGroupFilter("all");
-                  setDownOnly(!downOnly);
-                }}
+                onClick={() => setFilter({ group: "all", downOnly: !downOnly })}
               >
                 Down only
               </FilterChip>

@@ -71,6 +71,14 @@ export function createDashboardLoader(
   };
 }
 
+export function dashboardFilter(dashboard: Dashboard, filter: { group: string; downOnly: boolean }) {
+  if ((filter.downOnly && !dashboard.features.health) ||
+    (filter.group !== "all" && !dashboard.groups.some((group) => group.key === filter.group))) {
+    return { group: "all", downOnly: false };
+  }
+  return filter;
+}
+
 export function dashboardServices(dashboard: Dashboard | null, health: Health) {
   const statuses: Health = {};
   const services: Service[] = (dashboard?.groups ?? []).flatMap((group) =>
