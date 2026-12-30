@@ -22,10 +22,10 @@ import { createDashboardLoader, dashboardServices } from "./lib/dashboardLoader"
 import { createWidgetLoader, createWidgetPoller } from "./lib/widgetLoader";
 import {
   applyTheme,
+  loadDashboardPrefs,
   loadPrefs,
   pushRecent,
   resolveTheme,
-  sanitizePrefs,
   searchShortcutLabel,
   savePrefs,
   setPrefsErrorListener,
@@ -164,25 +164,13 @@ export default function App() {
         }
         const data = await loadDashboard();
         if (cancelled || !data) return;
+        let remotePrefs: unknown;
         if (data.features.prefsSync) {
           try {
             const remote = await api.getPreferences();
             if (!cancelled && remote.enabled) {
               setPrefsSync(true);
-              if (remote.prefs !== null && remote.prefs !== undefined) {
-                const seeded = loadPrefs({
-                  theme: data.settings.defaultTheme,
-                  accent: data.settings.defaultAccent,
-                  density: data.settings.defaultDensity,
-                });
-                const next = sanitizePrefs(remote.prefs, seeded);
-                setPrefs(next);
-                savePrefs(next);
-                applyTheme(next);
-                setState("ready");
-                void loadWidgets(data.features);
-                return;
-              }
+              remotePrefs = remote.prefs;
             }
           } catch (err) {
             if (err instanceof ApiError && err.status === 401) throw err;
@@ -190,18 +178,10 @@ export default function App() {
           }
         }
         if (cancelled) return;
-        setPrefs((current) => {
-          const hasStored = localStorage.getItem("sdash:prefs:v1") !== null;
-          const next = hasStored
-            ? current
-            : loadPrefs({
-                theme: data.settings.defaultTheme,
-                accent: data.settings.defaultAccent,
-                density: data.settings.defaultDensity,
-              });
-          applyTheme(next);
-          return next;
-        });
+        const next = loadDashboardPrefs(data.settings, remotePrefs);
+        setPrefs(next);
+        if (remotePrefs !== null && remotePrefs !== undefined) savePrefs(next);
+        applyTheme(next);
         setState("ready");
         void loadWidgets(data.features);
       } catch (err) {
