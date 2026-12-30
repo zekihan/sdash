@@ -113,3 +113,95 @@ func TestWidgetCachesKeepNewerRefresh(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceWidgetsFollowDashboardReload(t *testing.T) {
+	provider := cacheProvider(func(_ *http.Request) string {
+		return `[{"entity_id":"light.first","state":"off"},{"entity_id":"light.second","state":"on"}]`
+	})
+
+	for _, entity := range []string{"light.first", "light.second"} {
+		services := []*dashboard.Service{controlService(entity)}
+
+		widgets := provider.ForServices(t.Context(), services)
+		if got := widgets["room"].Controls[0].ID; got != entity {
+			t.Errorf("configured %s, got %s", entity, got)
+		}
+	}
+
+	if widgets := provider.ForServices(t.Context(), nil); len(widgets) != 0 {
+		t.Errorf("received %d removed widgets", len(widgets))
+	}
+}
+
+func TestToggleInvalidatesConcurrentWidgetReads(t *testing.T) {
+	for _, finish := range []string{"during toggle", "after toggle"} {
+		t.Run(finish, func(t *testing.T) {
+			started := make(chan struct{})
+			release := make(chan struct{})
+
+			var on atomic.Bool
+
+			provider := cacheProvider(func(req *http.Request) string {
+				if req.Method == http.MethodPost {
+					if finish == "during toggle" {
+						close(started)
+						<-release
+					}
+
+					on.Store(true)
+
+					return "[]"
+				}
+
+				if on.Load() {
+					return `[{"entity_id":"light.room","state":"on"}]`
+				}
+
+				if finish == "after toggle" {
+					close(started)
+					<-release
+				}
+
+				return `[{"entity_id":"light.room","state":"off"}]`
+			})
+			services := []*dashboard.Service{controlService("light.room")}
+			read := func() bool {
+				return provider.ForServices(t.Context(), services)["room"].Controls[0].On
+			}
+			toggle := func() error {
+				return provider.ToggleHomeAssistant(t.Context(), "light.room")
+			}
+
+			var err error
+
+			if finish == "during toggle" {
+				result := make(chan error, 1)
+				go func() { result <- toggle() }()
+
+				<-started
+				read()
+				close(release)
+
+				err = <-result
+			} else {
+				result := make(chan bool, 1)
+				go func() { result <- read() }()
+
+				<-started
+
+				err = toggle()
+
+				close(release)
+				<-result
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !read() {
+				t.Fatal("refresh after toggle returned the pre-toggle state")
+			}
+		})
+	}
+}

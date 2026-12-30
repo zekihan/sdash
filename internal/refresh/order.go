@@ -3,7 +3,7 @@ package refresh
 
 import "context"
 
-// Order tracks refreshes for one cache. Call both methods under the same
+// Order tracks refreshes for one cache. Call its methods under the same
 // lock as the cache read or write, leaving the fetch outside the lock.
 type Order struct {
 	started   uint64
@@ -14,6 +14,11 @@ func (order *Order) Start() uint64 {
 	order.started++
 
 	return order.started
+}
+
+// Invalidate prevents all outstanding refreshes from repopulating the cache.
+func (order *Order) Invalidate() {
+	order.published = order.started
 }
 
 // Accept lets an earlier request fill the cache while a later request is
