@@ -32,3 +32,14 @@ for (const [component, prop, summary, expected] of [
     assert.equal(render(false), "");
   });
 }
+
+test("hiding Docker also hides an already expanded container list", async () => {
+  const { module: { DockerList } } = await runnerImport("/src/components/Widgets.tsx", { root });
+  const docker = {
+    available: true,
+    containers: [{ id: "sample", name: "example", state: "running", ports: [] }],
+  };
+  const render = (visible) => renderToStaticMarkup(createElement(DockerList, { docker, visible }));
+  assert.match(render(true), /example/);
+  assert.equal(render(false), "");
+});

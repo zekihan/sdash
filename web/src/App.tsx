@@ -377,6 +377,7 @@ export default function App() {
     window.location.reload();
   }, []);
 
+  const showDocker = !!dashboard?.features.docker && prefs.showDocker;
   const actions = useMemo<PaletteAction[]>(
     () => [
       {
@@ -391,11 +392,11 @@ export default function App() {
       },
       { id: "settings", label: "Open settings", run: () => setSettingsOpen(true) },
       { id: "refresh", label: "Refresh dashboard data", run: () => void refresh() },
-      ...(dashboard?.features.docker
+      ...(showDocker
         ? [{ id: "docker", label: "Toggle container list", run: () => setDockerOpen((v) => !v) }]
         : []),
     ],
-    [prefs, updatePrefs, refresh, dashboard],
+    [prefs, updatePrefs, refresh, showDocker],
   );
 
   if (state === "loading") {
@@ -566,7 +567,7 @@ export default function App() {
                   ? [<SystemBlock key="system" system={system} />]
                   : []),
                 ...(features.weather && weather ? [<WeatherBlock key="weather" weather={weather} />] : []),
-                ...(features.docker && docker && prefs.showDocker
+                ...(showDocker && docker
                   ? [
                       <DockerBlock
                         key="docker"
@@ -597,7 +598,7 @@ export default function App() {
             {pbsOpen && pbs && <PbsDetail pbs={pbs} />}
             {truenasOpen && truenas && <TrueNASDetail truenas={truenas} />}
             {argusOpen && argusData && <ArgusDetail argus={argusData} />}
-            {dockerOpen && docker && <DockerList docker={docker} />}
+            {dockerOpen && docker && <DockerList docker={docker} visible={showDocker} />}
           </section>
 
           <AttentionSection
