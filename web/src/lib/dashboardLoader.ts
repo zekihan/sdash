@@ -36,7 +36,7 @@ export function createDashboardLoader(
     applyHealth(next);
   }
 
-  async function loadDashboard() {
+  async function loadDashboard(reloadWidgets?: () => void) {
     const version = ++sequence;
     const data = await requests.dashboard();
     if (version <= lastDashboard) return null;
@@ -51,9 +51,11 @@ export function createDashboardLoader(
       }
     }
     const config = JSON.stringify([data.features.widgets, widgets]);
-    applyDashboard(data, widgetConfig !== undefined && config !== widgetConfig);
+    const widgetsChanged = widgetConfig !== undefined && config !== widgetConfig;
+    applyDashboard(data, widgetsChanged);
     widgetConfig = config;
     publishHealth(version, health);
+    if (widgetsChanged && data.features.widgets) reloadWidgets?.();
     return data;
   }
 

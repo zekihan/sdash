@@ -19,7 +19,7 @@ import type {
 } from "./types";
 import { ApiError, api, onUnauthorized, subscribeEvents } from "./lib/api";
 import { createDashboardLoader, dashboardServices } from "./lib/dashboardLoader";
-import { createWidgetLoader } from "./lib/widgetLoader";
+import { createWidgetLoader, createWidgetPoller } from "./lib/widgetLoader";
 import {
   applyTheme,
   loadPrefs,
@@ -88,6 +88,7 @@ export default function App() {
     { feature: "widgets", intervalMs: 300000, load: createWidgetLoader(api.calendar, setCalendar) },
     { feature: "widgets", intervalMs: 600000, load: createWidgetLoader(api.mediaRail, setMediaRail) },
   ] as const);
+  const [pollWidgets] = useState(() => createWidgetPoller(widgetSources));
   const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -221,23 +222,15 @@ export default function App() {
         receiveHealth(event.data);
         return;
       }
-      loadDashboard()
-        .then((data) => {
-          if (data?.features.widgets) void loadServiceWidgets();
-        })
-        .catch(() => showToast("Dashboard reload failed"));
+      loadDashboard(loadServiceWidgets).catch(() => showToast("Dashboard reload failed"));
     });
   }, [state, loadDashboard, loadServiceWidgets, receiveHealth, showToast]);
 
   // Poll widget data the SSE stream does not carry.
   useEffect(() => {
-    if (state !== "ready" || !dashboard) return;
-    const { features } = dashboard;
-    const timers = widgetSources
-      .filter(({ feature }) => features[feature])
-      .map(({ intervalMs, load }) => window.setInterval(() => void load(), intervalMs));
-    return () => timers.forEach((timer) => window.clearInterval(timer));
-  }, [state, dashboard, widgetSources]);
+    pollWidgets(state === "ready" ? dashboard?.features : undefined);
+  }, [state, dashboard, pollWidgets]);
+  useEffect(() => () => pollWidgets(), [pollWidgets]);
 
   // Follow OS theme changes while theme = system.
   useEffect(() => {

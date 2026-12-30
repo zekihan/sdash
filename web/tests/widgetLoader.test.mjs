@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createWidgetLoader } from "../src/lib/widgetLoader.ts";
+import { createWidgetLoader, createWidgetPoller } from "../src/lib/widgetLoader.ts";
 
 test("a late widget response cannot overwrite a newer snapshot", async () => {
   const poll = Promise.withResolvers();
@@ -57,4 +57,32 @@ test("a poll for retired widget definitions cannot restore the old controls", as
   replacement.resolve("new control");
   await reloading;
   assert.deepEqual(applied, ["new control"]);
+});
+
+test("resync keeps enabled polls on schedule and stops retired polls", (t) => {
+  const original = globalThis.window;
+  t.after(() => { globalThis.window = original; });
+  const started = [];
+  const stopped = [];
+  globalThis.window = {
+    setInterval(fn, interval) {
+      started.push(interval);
+      return started.length;
+    },
+    clearInterval(id) { stopped.push(id); },
+  };
+  const poll = createWidgetPoller([
+    { feature: "system", intervalMs: 5000, load() {} },
+    { feature: "widgets", intervalMs: 30000, load() {} },
+    { feature: "widgets", intervalMs: 300000, load() {} },
+  ]);
+  poll({ system: true, widgets: true });
+  poll({ system: true, widgets: true });
+  assert.deepEqual(started, [5000, 30000, 300000]);
+  assert.deepEqual(stopped, []);
+
+  poll({ system: true, widgets: false });
+  assert.deepEqual(stopped, [2, 3]);
+  poll();
+  assert.deepEqual(stopped, [2, 3, 1]);
 });

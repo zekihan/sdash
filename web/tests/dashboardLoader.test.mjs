@@ -83,3 +83,18 @@ test("a late event cannot move an HTTP health reading backwards or restore remov
   loader.receiveHealth({});
   assert.deepEqual(health.at(-1), {});
 });
+
+test("stream resync only reloads service widgets when the definitions changed", async () => {
+  const { loader } = fixture([
+    dashboard("Original", "up"),
+    dashboard("Original", "up"),
+    dashboard("New", "up", "light.other"),
+  ]);
+  let requests = 0;
+  const reload = () => { requests++; };
+  await loader.loadDashboard();
+  await loader.loadDashboard(reload);
+  assert.equal(requests, 0);
+  await loader.loadDashboard(reload);
+  assert.equal(requests, 1);
+});
