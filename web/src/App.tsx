@@ -72,7 +72,7 @@ export default function App() {
   const [argusData, setArgusData] = useState<Argus | null>(null);
   const [calendar, setCalendar] = useState<CalendarData | null>(null);
   const [mediaRail, setMediaRail] = useState<MediaRailType | null>(null);
-  const [serviceWidgets, setServiceWidgets] = useState<Record<string, ServiceWidget>>({});
+  const [serviceWidgets, setServiceWidgets] = useState<Record<string, ServiceWidget> | null>(null);
   const [loadServiceWidgets] = useState(() => createWidgetLoader(api.serviceWidgets, setServiceWidgets));
   const [widgetSources] = useState(() => [
     { feature: "system", intervalMs: 5000, load: createWidgetLoader(api.system, setSystem) },
@@ -140,10 +140,7 @@ export default function App() {
       setDashboard(data);
       setFilter((current) => dashboardFilter(data, current));
       document.title = data.settings.title;
-      if (widgetsChanged) {
-        loadServiceWidgets.invalidate();
-        setServiceWidgets({});
-      }
+      if (widgetsChanged) loadServiceWidgets.invalidate();
     }, setHealth),
   );
 
@@ -183,7 +180,6 @@ export default function App() {
         if (remotePrefs !== null && remotePrefs !== undefined) savePrefs(next);
         applyTheme(next);
         setState("ready");
-        void loadWidgets(data.features);
       } catch (err) {
         if (cancelled) return;
         setState(err instanceof ApiError && err.status === 401 ? "unauthorized" : "error");
@@ -192,7 +188,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [loadDashboard, loadWidgets]);
+  }, [loadDashboard]);
 
   // Live updates: health rounds and dashboard.yaml reloads over SSE.
   useEffect(() => {
@@ -433,7 +429,7 @@ export default function App() {
   }
 
   const { settings, features } = dashboard;
-  const haSensors = Object.values(serviceWidgets).find((widget) => widget.type === "homeassistant")?.sensors ?? [];
+  const haSensors = Object.values(serviceWidgets ?? {}).find((widget) => widget.type === "homeassistant")?.sensors ?? [];
   const effectiveBackground =
     settings.background ||
     (prefs.immichBackground && mediaRail?.immich[0]
@@ -465,7 +461,7 @@ export default function App() {
     <ServiceCard
       key={service.key}
       service={service}
-      liveWidget={serviceWidgets[service.key]}
+      liveWidget={serviceWidgets?.[service.key]}
       actionsEnabled={features.actions}
       onToggleControl={onToggleControl}
       density={prefs.density}

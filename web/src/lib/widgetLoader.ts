@@ -3,7 +3,7 @@ import type { Dashboard } from "../types";
 interface WidgetSource {
   feature: keyof Dashboard["features"];
   intervalMs: number;
-  load: () => Promise<void>;
+  load: ReturnType<typeof createWidgetLoader>;
 }
 
 /** Repeated stream reconnects must not postpone longer polling intervals. */
@@ -14,21 +14,25 @@ export function createWidgetPoller(sources: readonly WidgetSource[]) {
       const timer = timers.get(source);
       if (features?.[source.feature]) {
         if (timer === undefined) {
+          source.load.initialize();
           timers.set(source, window.setInterval(() => void source.load(), source.intervalMs));
         }
       } else if (timer !== undefined) {
         window.clearInterval(timer);
         timers.delete(source);
+        if (features) source.load.invalidate();
       }
     }
   };
 }
 
-export function createWidgetLoader<T>(request: () => Promise<T>, apply: (data: T) => void) {
+export function createWidgetLoader<T>(request: () => Promise<T>, apply: (data: T | null) => void) {
   let latestRequest = 0;
   let latestApplied = 0;
+  let requested = false;
 
   async function load() {
+    requested = true;
     const sequence = ++latestRequest;
     try {
       const data = await request();
@@ -41,8 +45,14 @@ export function createWidgetLoader<T>(request: () => Promise<T>, apply: (data: T
     }
   }
 
+  // A manual refresh can already have fetched a newly enabled source.
+  load.initialize = () => {
+    if (!requested) void load();
+  };
   load.invalidate = () => {
+    requested = false;
     latestApplied = latestRequest;
+    apply(null);
   };
   return load;
 }

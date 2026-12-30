@@ -52,11 +52,11 @@ test("a poll for retired widget definitions cannot restore the old controls", as
   const reloading = load();
   old.resolve("old control");
   await polling;
-  assert.deepEqual(applied, []);
+  assert.deepEqual(applied, [null]);
 
   replacement.resolve("new control");
   await reloading;
-  assert.deepEqual(applied, ["new control"]);
+  assert.deepEqual(applied, [null, "new control"]);
 });
 
 test("resync keeps enabled polls on schedule and stops retired polls", (t) => {
@@ -71,10 +71,11 @@ test("resync keeps enabled polls on schedule and stops retired polls", (t) => {
     },
     clearInterval(id) { stopped.push(id); },
   };
+  const loader = () => createWidgetLoader(async () => ({}), () => {});
   const poll = createWidgetPoller([
-    { feature: "system", intervalMs: 5000, load() {} },
-    { feature: "widgets", intervalMs: 30000, load() {} },
-    { feature: "widgets", intervalMs: 300000, load() {} },
+    { feature: "system", intervalMs: 5000, load: loader() },
+    { feature: "widgets", intervalMs: 30000, load: loader() },
+    { feature: "widgets", intervalMs: 300000, load: loader() },
   ]);
   poll({ system: true, widgets: true });
   poll({ system: true, widgets: true });
@@ -85,4 +86,41 @@ test("resync keeps enabled polls on schedule and stops retired polls", (t) => {
   assert.deepEqual(stopped, [2, 3]);
   poll();
   assert.deepEqual(stopped, [2, 3, 1]);
+});
+
+test("retiring a provider clears its snapshot and rejects late polls before re-enabling it", async (t) => {
+  const original = globalThis.window;
+  t.after(() => { globalThis.window = original; });
+  globalThis.window = { setInterval: () => 1, clearInterval() {} };
+  const slow = Promise.withResolvers();
+  const responses = [Promise.resolve("alert"), slow.promise, Promise.resolve("current")];
+  const applied = [];
+  const load = createWidgetLoader(() => responses.shift(), (item) => applied.push(item));
+  const poll = createWidgetPoller([{ feature: "truenas", intervalMs: 60000, load }]);
+  poll({ truenas: true });
+  await Promise.resolve();
+  assert.deepEqual(applied, ["alert"]);
+
+  const inFlight = load();
+  poll({ truenas: false });
+  slow.resolve("obsolete alert");
+  await inFlight;
+  assert.deepEqual(applied, ["alert", null]);
+
+  poll({ truenas: true });
+  await Promise.resolve();
+  assert.deepEqual(applied, ["alert", null, "current"]);
+});
+
+test("a manual refresh enabling a provider already starts its first request", async (t) => {
+  const original = globalThis.window;
+  t.after(() => { globalThis.window = original; });
+  globalThis.window = { setInterval: () => 1, clearInterval() {} };
+  let requests = 0;
+  const load = createWidgetLoader(async () => ++requests, () => {});
+  const poll = createWidgetPoller([{ feature: "docker", intervalMs: 15000, load }]);
+  const refresh = load();
+  poll({ docker: true });
+  await refresh;
+  assert.equal(requests, 1);
 });
