@@ -105,7 +105,11 @@ export function subscribeEvents(onEvent: (event: LiveEvent) => void): () => void
       // malformed frame: next round resyncs
     }
   });
-  source.addEventListener("config", () => onEvent({ type: "config", data: null }));
+  // Config notifications are not replayed. Also close the gap between
+  // loading the initial dashboard and subscribing to the stream.
+  const resync = () => onEvent({ type: "config", data: null });
+  source.addEventListener("open", resync);
+  source.addEventListener("config", resync);
 
   return () => source.close();
 }

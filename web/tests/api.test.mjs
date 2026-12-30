@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiError, api } from "../src/lib/api.ts";
+import { ApiError, api, subscribeEvents } from "../src/lib/api.ts";
 
 test("preference sync preserves the newer save when an older request is delayed", async (t) => {
   const olderPrefs = { theme: "light" };
@@ -40,4 +40,31 @@ test("a failed preference save does not block a queued save", async (t) => {
 
   await Promise.all([assert.rejects(older, (error) => error instanceof ApiError && error.status === 500), newer]);
   assert.equal(fetch.mock.callCount(), 2);
+});
+
+test("opening and reconnecting the event stream recover missed configuration changes", (t) => {
+  const original = globalThis.EventSource;
+  t.after(() => { globalThis.EventSource = original; });
+  let stream;
+  globalThis.EventSource = class extends EventTarget {
+    constructor() {
+      super();
+      stream = this;
+    }
+    close() {
+      this.closed = true;
+    }
+  };
+
+  const events = [];
+  const unsubscribe = subscribeEvents((event) => events.push(event.type));
+  stream.dispatchEvent(new Event("open"));
+  stream.dispatchEvent(new MessageEvent("health", { data: "{}" }));
+  stream.dispatchEvent(new Event("error"));
+  stream.dispatchEvent(new Event("open"));
+  stream.dispatchEvent(new Event("config"));
+  unsubscribe();
+
+  assert.deepEqual(events, ["config", "health", "config", "config"]);
+  assert.equal(stream.closed, true);
 });

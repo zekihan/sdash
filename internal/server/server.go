@@ -396,13 +396,22 @@ func (eventHub *hub) unsubscribe(channel chan event) {
 }
 
 func (eventHub *hub) broadcast(ev event) {
-	eventHub.mu.RLock()
-	defer eventHub.mu.RUnlock()
+	eventHub.mu.Lock()
+	defer eventHub.mu.Unlock()
 
 	for channel := range eventHub.clients {
+		// Only health snapshots repeat. Make room for a reload even when
+		// this browser is behind, serializing senders until it is queued.
+		if ev.Type == "config" && len(channel) == cap(channel) {
+			select {
+			case <-channel:
+			default:
+			}
+		}
+
 		select {
 		case channel <- ev:
-		default: // slow client: drop the update, next round resyncs it
+		default: // slow client: the next health round resyncs it
 		}
 	}
 }
