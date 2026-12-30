@@ -17,7 +17,7 @@ import type {
   SystemInfo,
   Weather,
 } from "./types";
-import { ApiError, api, subscribeEvents } from "./lib/api";
+import { ApiError, api, onUnauthorized, subscribeEvents } from "./lib/api";
 import { createDashboardLoader, dashboardServices } from "./lib/dashboardLoader";
 import { createWidgetLoader } from "./lib/widgetLoader";
 import {
@@ -113,6 +113,7 @@ export default function App() {
   }, []);
 
   useEffect(() => setPrefsErrorListener(showToast), [showToast]);
+  useEffect(() => onUnauthorized(() => setState("unauthorized")), []);
 
   const updatePrefs = useCallback(
     (next: Prefs) => {
@@ -182,7 +183,8 @@ export default function App() {
                 return;
               }
             }
-          } catch {
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 401) throw err;
             // Preference sync is best-effort; local prefs still apply.
           }
         }

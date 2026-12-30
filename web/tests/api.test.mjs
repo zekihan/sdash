@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiError, api, subscribeEvents } from "../src/lib/api.ts";
+import { ApiError, api, onUnauthorized, subscribeEvents } from "../src/lib/api.ts";
 
 test("preference sync preserves the newer save when an older request is delayed", async (t) => {
   const olderPrefs = { theme: "light" };
@@ -47,6 +47,8 @@ test("opening and reconnecting the event stream recover missed configuration cha
   t.after(() => { globalThis.EventSource = original; });
   let stream;
   globalThis.EventSource = class extends EventTarget {
+    static CLOSED = 2;
+    readyState = 0;
     constructor() {
       super();
       stream = this;
@@ -63,8 +65,32 @@ test("opening and reconnecting the event stream recover missed configuration cha
   stream.dispatchEvent(new Event("error"));
   stream.dispatchEvent(new Event("open"));
   stream.dispatchEvent(new Event("config"));
+  stream.readyState = EventSource.CLOSED;
+  stream.dispatchEvent(new Event("error"));
   unsubscribe();
 
-  assert.deepEqual(events, ["config", "health", "config", "config"]);
+  assert.deepEqual(events, ["config", "health", "config", "config", "config"]);
   assert.equal(stream.closed, true);
+});
+
+test("expired sessions surface even if callers retain a previous snapshot", async (t) => {
+  let expired = 0;
+  const unsubscribe = onUnauthorized(() => expired++);
+  t.after(unsubscribe);
+
+  let status = 503;
+  t.mock.method(globalThis, "fetch", async () => Response.json({}, { status }));
+  await assert.rejects(api.system(), ApiError);
+  assert.equal(expired, 0);
+
+  status = 401;
+  await assert.rejects(api.system(), ApiError);
+  await assert.rejects(api.getPreferences(), ApiError);
+  await assert.rejects(api.putPreferences({}), ApiError);
+  await assert.rejects(api.action("/api/actions/example", {}), ApiError);
+  assert.equal(expired, 4);
+
+  unsubscribe();
+  await assert.rejects(api.dashboard(), ApiError);
+  assert.equal(expired, 4);
 });
