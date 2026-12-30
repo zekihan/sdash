@@ -39,3 +39,22 @@ test("a widget can update while a newer request is pending or fails", async () =
   await load();
   assert.deepEqual(applied, ["initial snapshot", "recovered snapshot"]);
 });
+
+test("a poll for retired widget definitions cannot restore the old controls", async () => {
+  const old = Promise.withResolvers();
+  const replacement = Promise.withResolvers();
+  const responses = [old.promise, replacement.promise];
+  const applied = [];
+  const load = createWidgetLoader(() => responses.shift(), (snapshot) => applied.push(snapshot));
+
+  const polling = load();
+  load.invalidate();
+  const reloading = load();
+  old.resolve("old control");
+  await polling;
+  assert.deepEqual(applied, []);
+
+  replacement.resolve("new control");
+  await reloading;
+  assert.deepEqual(applied, ["new control"]);
+});

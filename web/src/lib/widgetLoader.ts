@@ -1,8 +1,8 @@
-export function createWidgetLoader<T>(request: () => Promise<T>, apply: (data: T) => void): () => Promise<void> {
+export function createWidgetLoader<T>(request: () => Promise<T>, apply: (data: T) => void) {
   let latestRequest = 0;
   let latestApplied = 0;
 
-  return async () => {
+  async function load() {
     const sequence = ++latestRequest;
     try {
       const data = await request();
@@ -13,5 +13,10 @@ export function createWidgetLoader<T>(request: () => Promise<T>, apply: (data: T
     } catch {
       // Preserve the last successful snapshot on request failure.
     }
+  }
+
+  load.invalidate = () => {
+    latestApplied = latestRequest;
   };
+  return load;
 }

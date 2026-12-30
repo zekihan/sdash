@@ -18,6 +18,7 @@ import type {
   Weather,
 } from "./types";
 import { ApiError, api, subscribeEvents } from "./lib/api";
+import { createDashboardLoader, dashboardServices } from "./lib/dashboardLoader";
 import { createWidgetLoader } from "./lib/widgetLoader";
 import {
   applyTheme,
@@ -101,7 +102,7 @@ export default function App() {
   const [argusOpen, setArgusOpen] = useState(false);
   const [groupFilter, setGroupFilter] = useState<string>("all");
   const [downOnly, setDownOnly] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const [pendingRefreshes, setPendingRefreshes] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -133,19 +134,16 @@ export default function App() {
     [prefsSync, showToast],
   );
 
-  const loadDashboard = useCallback(async () => {
-    const data = await api.dashboard();
-    setDashboard(data);
-    const seeded: Record<string, ServiceHealth> = {};
-    for (const group of data.groups) {
-      for (const service of group.services) {
-        if (service.health) seeded[service.key] = service.health;
+  const [{ loadDashboard, loadHealth, receiveHealth }] = useState(() =>
+    createDashboardLoader(api, (data, widgetsChanged) => {
+      setDashboard(data);
+      document.title = data.settings.title;
+      if (widgetsChanged) {
+        loadServiceWidgets.invalidate();
+        setServiceWidgets({});
       }
-    }
-    setHealth((prev) => ({ ...seeded, ...prev }));
-    document.title = data.settings.title;
-    return data;
-  }, []);
+    }, setHealth),
+  );
 
   const loadWidgets = useCallback(async (features: Dashboard["features"]) => {
     await Promise.all(widgetSources.filter(({ feature }) => features[feature]).map(({ load }) => load()));
@@ -163,7 +161,7 @@ export default function App() {
           return;
         }
         const data = await loadDashboard();
-        if (cancelled) return;
+        if (cancelled || !data) return;
         if (data.features.prefsSync) {
           try {
             const remote = await api.getPreferences();
@@ -217,10 +215,17 @@ export default function App() {
   useEffect(() => {
     if (state !== "ready") return;
     return subscribeEvents((event) => {
-      if (event.type === "health") setHealth(event.data);
-      else loadDashboard().catch(() => undefined);
+      if (event.type === "health") {
+        receiveHealth(event.data);
+        return;
+      }
+      loadDashboard()
+        .then((data) => {
+          if (data?.features.widgets) void loadServiceWidgets();
+        })
+        .catch(() => showToast("Dashboard reload failed"));
     });
-  }, [state, loadDashboard]);
+  }, [state, loadDashboard, loadServiceWidgets, receiveHealth, showToast]);
 
   // Poll widget data the SSE stream does not carry.
   useEffect(() => {
@@ -269,12 +274,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const services = useMemo<Service[]>(() => {
-    if (!dashboard) return [];
-    return dashboard.groups.flatMap((group) =>
-      group.services.map((service) => ({ ...service, health: health[service.key] ?? service.health })),
-    );
-  }, [dashboard, health]);
+  const { services, statuses } = useMemo(() => dashboardServices(dashboard, health), [dashboard, health]);
 
   const byKey = useMemo(() => new Map(services.map((s) => [s.key, s])), [services]);
   const groupTitles = useMemo(
@@ -329,16 +329,18 @@ export default function App() {
   );
 
   const refresh = useCallback(async () => {
-    setRefreshing(true);
+    setPendingRefreshes((count) => count + 1);
     try {
       const data = await loadDashboard();
+      if (!data) return;
       await loadWidgets(data.features);
-      const fresh = await api.health().catch(() => null);
-      if (fresh) setHealth(fresh);
+      await loadHealth();
+    } catch {
+      showToast("Dashboard refresh failed");
     } finally {
-      setRefreshing(false);
+      setPendingRefreshes((count) => count - 1);
     }
-  }, [loadDashboard, loadWidgets]);
+  }, [loadDashboard, loadHealth, loadWidgets, showToast]);
 
   const runAction = useCallback(
     async (confirmText: string | null, successText: string, call: () => Promise<void>, after?: () => void) => {
@@ -515,7 +517,7 @@ export default function App() {
           theme={resolveTheme(prefs.theme)}
           layout={prefs.layout}
           authEnabled={features.auth}
-          refreshing={refreshing}
+          refreshing={pendingRefreshes > 0}
           onSearch={() => setPaletteOpen(true)}
           onToggleTheme={() =>
             updatePrefs({ ...prefs, theme: resolveTheme(prefs.theme) === "dark" ? "light" : "dark" })
@@ -537,7 +539,7 @@ export default function App() {
                   ? [
                       <ServicesBlock
                         key="services"
-                        statuses={health}
+                        statuses={statuses}
                         total={services.length}
                         onShowDown={showDownServices}
                       />,
