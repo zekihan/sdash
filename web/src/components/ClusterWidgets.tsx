@@ -49,6 +49,7 @@ export interface KubeActionHandlers {
 }
 
 export function KubernetesDetail({ kube, actions }: { kube: Kubernetes; actions: KubeActionHandlers }) {
+  if (!kube.available) return null;
   return (
     <div className="rise border-t border-line">
       <div className="grid grid-cols-1 gap-0 lg:grid-cols-3">
@@ -250,6 +251,7 @@ export interface ProxmoxActionHandlers {
 }
 
 export function ProxmoxDetail({ proxmox, actions }: { proxmox: Proxmox; actions: ProxmoxActionHandlers }) {
+  if (!proxmox.available) return null;
   return (
     <div className="rise border-t border-line">
       <div className="grid grid-cols-1 gap-0 lg:grid-cols-3">
@@ -336,6 +338,7 @@ export function TrueNASBlock({
 }
 
 export function TrueNASDetail({ truenas }: { truenas: TrueNAS }) {
+  if (!truenas.available) return null;
   return (
     <div className="rise border-t border-line px-4 py-3">
       <p className="font-mono text-[11px] lowercase text-ink-3">
@@ -388,6 +391,7 @@ export function PbsBlock({ pbs, expanded, onToggle }: { pbs: Pbs; expanded: bool
 }
 
 export function PbsDetail({ pbs }: { pbs: Pbs }) {
+  if (!pbs.available) return null;
   return (
     <div className="rise border-t border-line px-4 py-3">
       <p className="font-mono text-[11px] lowercase text-ink-3">

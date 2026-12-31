@@ -328,3 +328,25 @@ func TestSSESlowClientDoesNotBlockBroadcast(t *testing.T) {
 		t.Fatal("draining client received no event")
 	}
 }
+
+func TestQueuedHealthCannotHideConfigReload(t *testing.T) {
+	srv := New(actionDeps(config.GetDefaultConfig()))
+
+	queue := srv.hub.subscribe()
+	defer srv.hub.unsubscribe(queue)
+
+	for range sseBufferSize {
+		srv.NotifyHealth(nil)
+	}
+
+	srv.NotifyConfig(nil)
+	srv.NotifyHealth(nil)
+
+	for len(queue) > 0 {
+		if event := <-queue; event.Type == "config" {
+			return
+		}
+	}
+
+	t.Fatal("dashboard reload lost behind a full queue of health snapshots")
+}

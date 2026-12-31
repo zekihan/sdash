@@ -1,6 +1,7 @@
 package health
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -170,5 +171,121 @@ func TestUnreachableIsDown(t *testing.T) {
 	status := monitor.Snapshot()["gone"]
 	if status.State != StateDown || status.Error == "" {
 		t.Fatalf("state = %q error = %q, want down with error", status.State, status.Error)
+	}
+}
+
+type probeTransport func(*http.Request) (*http.Response, error)
+
+func (probe probeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return probe(req)
+}
+
+func TestCanceledRoundPreservesHealth(t *testing.T) {
+	services := []*dashboard.Service{testService("sample", "https://fixture.invalid")}
+	monitor := testMonitor(func() []*dashboard.Service { return services })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	calls := 0
+	monitor.client.Transport = probeTransport(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if calls > 1 {
+			cancel()
+			<-req.Context().Done()
+
+			return nil, req.Context().Err()
+		}
+
+		response := new(http.Response)
+		response.StatusCode = http.StatusOK
+		response.Body = http.NoBody
+
+		return response, nil
+	})
+	monitor.ProbeAll(t.Context())
+
+	notifications := 0
+
+	monitor.OnChange(func(map[string]*Status) { notifications++ })
+	monitor.ProbeAll(ctx)
+	monitor.ProbeAll(ctx)
+
+	status := monitor.Snapshot()["sample"]
+	if calls != 2 || notifications != 0 || status.State != StateUp || len(status.History) != 1 {
+		t.Fatalf("calls = %d, notifications = %d, status = %+v", calls, notifications, status)
+	}
+}
+
+func TestSnapshotFollowsCurrentProbeDefinitions(t *testing.T) {
+	original := testService("sample", "https://fixture.invalid/first")
+	services := []*dashboard.Service{original}
+	monitor := testMonitor(func() []*dashboard.Service { return services })
+	monitor.client.Transport = probeTransport(func(req *http.Request) (*http.Response, error) {
+		response := new(http.Response)
+
+		response.StatusCode = http.StatusServiceUnavailable
+		if req.URL.Path == "/second" {
+			response.StatusCode = http.StatusOK
+		}
+
+		response.Body = http.NoBody
+
+		return response, nil
+	})
+	monitor.ProbeAll(t.Context())
+
+	renamed := *original
+	renamed.Title = "Renamed"
+	services = []*dashboard.Service{&renamed}
+
+	if status := monitor.Snapshot()["sample"]; status == nil || status.State != StateDown {
+		t.Fatal("a title change lost the sample")
+	}
+
+	disabled := *original
+	disabled.HealthDisabled = true
+	services = []*dashboard.Service{&disabled}
+
+	if len(monitor.Snapshot()) != 0 {
+		t.Error("disabled service stayed in snapshot until the next round")
+	}
+
+	services = []*dashboard.Service{testService("sample", "https://fixture.invalid/second")}
+
+	if len(monitor.Snapshot()) != 0 {
+		t.Error("replacement target inherited the previous target's status")
+	}
+
+	monitor.ProbeAll(t.Context())
+
+	status := monitor.Snapshot()["sample"]
+	if status.State != StateUp || len(status.History) != 1 || status.Uptime != 100 {
+		t.Errorf("new target inherited the old history: %+v", status)
+	}
+}
+
+func TestRoundDropsTargetsReplacedDuringProbe(t *testing.T) {
+	original := testService("sample", "https://fixture.invalid")
+	replacement := *original
+	replacement.HealthKeyword = "ready"
+	services := []*dashboard.Service{original}
+	monitor := testMonitor(func() []*dashboard.Service { return services })
+	monitor.client.Transport = probeTransport(func(_ *http.Request) (*http.Response, error) {
+		services = []*dashboard.Service{&replacement}
+		response := new(http.Response)
+		response.StatusCode = http.StatusOK
+		response.Body = http.NoBody
+
+		return response, nil
+	})
+
+	var notified map[string]*Status
+
+	monitor.OnChange(func(snapshot map[string]*Status) { notified = snapshot })
+	monitor.ProbeAll(t.Context())
+
+	if notified == nil || len(notified) != 0 || len(monitor.entries) != 0 {
+		t.Fatalf("published obsolete probe: %+v, entries = %d", notified, len(monitor.entries))
 	}
 }

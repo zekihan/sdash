@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/zekihan/sdash/config"
+	"github.com/zekihan/sdash/internal/refresh"
 )
 
 const (
@@ -95,6 +96,7 @@ type Client struct {
 	httpClient *http.Client
 	cached     *Report
 	cfg        config.WeatherConfig
+	order      refresh.Order
 	mu         sync.Mutex
 }
 
@@ -120,6 +122,8 @@ func (client *Client) Current(ctx context.Context) (*Report, error) {
 
 		return report, nil
 	}
+
+	sequence := client.order.Start()
 	client.mu.Unlock()
 
 	report, err := client.fetch(ctx)
@@ -135,7 +139,9 @@ func (client *Client) Current(ctx context.Context) (*Report, error) {
 	}
 
 	client.mu.Lock()
-	client.cached, client.at = report, time.Now()
+	if client.order.Accept(ctx, sequence) {
+		client.cached, client.at = report, time.Now()
+	}
 	client.mu.Unlock()
 
 	return report, nil

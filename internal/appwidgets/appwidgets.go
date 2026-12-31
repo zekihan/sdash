@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/zekihan/sdash/config"
 	"github.com/zekihan/sdash/config/dashboard"
+	"github.com/zekihan/sdash/internal/refresh"
 )
 
 const (
@@ -86,6 +88,10 @@ type Provider struct {
 	calendarCache *CalendarResponse
 	mediaCache    *MediaRail
 	integrations  config.IntegrationsConfig
+	services      []*dashboard.Service
+	widgetOrder   refresh.Order
+	calendarOrder refresh.Order
+	mediaOrder    refresh.Order
 	mu            sync.Mutex
 }
 
@@ -129,19 +135,23 @@ func (provider *Provider) ForServices(
 	services []*dashboard.Service,
 ) map[string]*Widget {
 	provider.mu.Lock()
-	if time.Since(provider.at) < cacheTTL && provider.cached != nil {
+	// Reloads replace the immutable service definitions, including widget options.
+	if time.Since(provider.at) < cacheTTL && slices.Equal(provider.services, services) {
 		cached := provider.cached
 		provider.mu.Unlock()
 
 		return cached
 	}
+
+	sequence := provider.widgetOrder.Start()
 	provider.mu.Unlock()
 
 	fresh := provider.fetchAll(ctx, services)
 
 	provider.mu.Lock()
-	if ctx.Err() == nil {
+	if provider.widgetOrder.Accept(ctx, sequence) {
 		provider.cached = fresh
+		provider.services = slices.Clone(services)
 		provider.at = time.Now()
 	}
 	provider.mu.Unlock()

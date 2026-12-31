@@ -70,6 +70,8 @@ func (provider *Provider) calendar(ctx context.Context, now time.Time) *Calendar
 
 		return cached
 	}
+
+	sequence := provider.calendarOrder.Start()
 	provider.mu.Unlock()
 
 	response := new(CalendarResponse)
@@ -114,7 +116,7 @@ func (provider *Provider) calendar(ctx context.Context, now time.Time) *Calendar
 	})
 
 	provider.mu.Lock()
-	if ctx.Err() == nil {
+	if provider.calendarOrder.Accept(ctx, sequence) {
 		provider.calendarCache = response
 		provider.calendarAt = now
 	}

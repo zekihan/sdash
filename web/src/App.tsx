@@ -17,14 +17,15 @@ import type {
   SystemInfo,
   Weather,
 } from "./types";
-import { ApiError, api, subscribeEvents } from "./lib/api";
-import { createWidgetLoader } from "./lib/widgetLoader";
+import { ApiError, api, onUnauthorized, subscribeEvents } from "./lib/api";
+import { createDashboardLoader, dashboardFilter, dashboardServices } from "./lib/dashboardLoader";
+import { createWidgetLoader, createWidgetPoller } from "./lib/widgetLoader";
 import {
   applyTheme,
+  loadDashboardPrefs,
   loadPrefs,
   pushRecent,
   resolveTheme,
-  sanitizePrefs,
   searchShortcutLabel,
   savePrefs,
   setPrefsErrorListener,
@@ -71,7 +72,7 @@ export default function App() {
   const [argusData, setArgusData] = useState<Argus | null>(null);
   const [calendar, setCalendar] = useState<CalendarData | null>(null);
   const [mediaRail, setMediaRail] = useState<MediaRailType | null>(null);
-  const [serviceWidgets, setServiceWidgets] = useState<Record<string, ServiceWidget>>({});
+  const [serviceWidgets, setServiceWidgets] = useState<Record<string, ServiceWidget> | null>(null);
   const [loadServiceWidgets] = useState(() => createWidgetLoader(api.serviceWidgets, setServiceWidgets));
   const [widgetSources] = useState(() => [
     { feature: "system", intervalMs: 5000, load: createWidgetLoader(api.system, setSystem) },
@@ -87,6 +88,7 @@ export default function App() {
     { feature: "widgets", intervalMs: 300000, load: createWidgetLoader(api.calendar, setCalendar) },
     { feature: "widgets", intervalMs: 600000, load: createWidgetLoader(api.mediaRail, setMediaRail) },
   ] as const);
+  const [pollWidgets] = useState(() => createWidgetPoller(widgetSources));
   const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -99,9 +101,8 @@ export default function App() {
   const prefsSyncWarned = useRef(false);
   const [prefsSync, setPrefsSync] = useState(false);
   const [argusOpen, setArgusOpen] = useState(false);
-  const [groupFilter, setGroupFilter] = useState<string>("all");
-  const [downOnly, setDownOnly] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const [{ group: groupFilter, downOnly }, setFilter] = useState({ group: "all", downOnly: false });
+  const [pendingRefreshes, setPendingRefreshes] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -112,6 +113,7 @@ export default function App() {
   }, []);
 
   useEffect(() => setPrefsErrorListener(showToast), [showToast]);
+  useEffect(() => onUnauthorized(() => setState("unauthorized")), []);
 
   const updatePrefs = useCallback(
     (next: Prefs) => {
@@ -133,19 +135,14 @@ export default function App() {
     [prefsSync, showToast],
   );
 
-  const loadDashboard = useCallback(async () => {
-    const data = await api.dashboard();
-    setDashboard(data);
-    const seeded: Record<string, ServiceHealth> = {};
-    for (const group of data.groups) {
-      for (const service of group.services) {
-        if (service.health) seeded[service.key] = service.health;
-      }
-    }
-    setHealth((prev) => ({ ...seeded, ...prev }));
-    document.title = data.settings.title;
-    return data;
-  }, []);
+  const [{ loadDashboard, loadHealth, receiveHealth }] = useState(() =>
+    createDashboardLoader(api, (data, widgetsChanged) => {
+      setDashboard(data);
+      setFilter((current) => dashboardFilter(data, current));
+      document.title = data.settings.title;
+      if (widgetsChanged) loadServiceWidgets.invalidate();
+    }, setHealth),
+  );
 
   const loadWidgets = useCallback(async (features: Dashboard["features"]) => {
     await Promise.all(widgetSources.filter(({ feature }) => features[feature]).map(({ load }) => load()));
@@ -163,46 +160,26 @@ export default function App() {
           return;
         }
         const data = await loadDashboard();
-        if (cancelled) return;
+        if (cancelled || !data) return;
+        let remotePrefs: unknown;
         if (data.features.prefsSync) {
           try {
             const remote = await api.getPreferences();
             if (!cancelled && remote.enabled) {
               setPrefsSync(true);
-              if (remote.prefs !== null && remote.prefs !== undefined) {
-                const seeded = loadPrefs({
-                  theme: data.settings.defaultTheme,
-                  accent: data.settings.defaultAccent,
-                  density: data.settings.defaultDensity,
-                });
-                const next = sanitizePrefs(remote.prefs, seeded);
-                setPrefs(next);
-                savePrefs(next);
-                applyTheme(next);
-                setState("ready");
-                void loadWidgets(data.features);
-                return;
-              }
+              remotePrefs = remote.prefs;
             }
-          } catch {
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 401) throw err;
             // Preference sync is best-effort; local prefs still apply.
           }
         }
         if (cancelled) return;
-        setPrefs((current) => {
-          const hasStored = localStorage.getItem("sdash:prefs:v1") !== null;
-          const next = hasStored
-            ? current
-            : loadPrefs({
-                theme: data.settings.defaultTheme,
-                accent: data.settings.defaultAccent,
-                density: data.settings.defaultDensity,
-              });
-          applyTheme(next);
-          return next;
-        });
+        const next = loadDashboardPrefs(data.settings, remotePrefs);
+        setPrefs(next);
+        if (remotePrefs !== null && remotePrefs !== undefined) savePrefs(next);
+        applyTheme(next);
         setState("ready");
-        void loadWidgets(data.features);
       } catch (err) {
         if (cancelled) return;
         setState(err instanceof ApiError && err.status === 401 ? "unauthorized" : "error");
@@ -211,26 +188,25 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [loadDashboard, loadWidgets]);
+  }, [loadDashboard]);
 
   // Live updates: health rounds and dashboard.yaml reloads over SSE.
   useEffect(() => {
     if (state !== "ready") return;
     return subscribeEvents((event) => {
-      if (event.type === "health") setHealth(event.data);
-      else loadDashboard().catch(() => undefined);
+      if (event.type === "health") {
+        receiveHealth(event.data);
+        return;
+      }
+      loadDashboard(loadServiceWidgets).catch(() => showToast("Dashboard reload failed"));
     });
-  }, [state, loadDashboard]);
+  }, [state, loadDashboard, loadServiceWidgets, receiveHealth, showToast]);
 
   // Poll widget data the SSE stream does not carry.
   useEffect(() => {
-    if (state !== "ready" || !dashboard) return;
-    const { features } = dashboard;
-    const timers = widgetSources
-      .filter(({ feature }) => features[feature])
-      .map(({ intervalMs, load }) => window.setInterval(() => void load(), intervalMs));
-    return () => timers.forEach((timer) => window.clearInterval(timer));
-  }, [state, dashboard, widgetSources]);
+    pollWidgets(state === "ready" ? dashboard?.features : undefined);
+  }, [state, dashboard, pollWidgets]);
+  useEffect(() => () => pollWidgets(), [pollWidgets]);
 
   // Follow OS theme changes while theme = system.
   useEffect(() => {
@@ -269,12 +245,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const services = useMemo<Service[]>(() => {
-    if (!dashboard) return [];
-    return dashboard.groups.flatMap((group) =>
-      group.services.map((service) => ({ ...service, health: health[service.key] ?? service.health })),
-    );
-  }, [dashboard, health]);
+  const { services, statuses } = useMemo(() => dashboardServices(dashboard, health), [dashboard, health]);
 
   const byKey = useMemo(() => new Map(services.map((s) => [s.key, s])), [services]);
   const groupTitles = useMemo(
@@ -299,8 +270,7 @@ export default function App() {
   );
 
   const showDownServices = useCallback(() => {
-    setGroupFilter("all");
-    setDownOnly(true);
+    setFilter({ group: "all", downOnly: true });
     requestAnimationFrame(() => {
       document.getElementById("service-filters")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
@@ -329,16 +299,18 @@ export default function App() {
   );
 
   const refresh = useCallback(async () => {
-    setRefreshing(true);
+    setPendingRefreshes((count) => count + 1);
     try {
       const data = await loadDashboard();
+      if (!data) return;
       await loadWidgets(data.features);
-      const fresh = await api.health().catch(() => null);
-      if (fresh) setHealth(fresh);
+      await loadHealth();
+    } catch {
+      showToast("Dashboard refresh failed");
     } finally {
-      setRefreshing(false);
+      setPendingRefreshes((count) => count - 1);
     }
-  }, [loadDashboard, loadWidgets]);
+  }, [loadDashboard, loadHealth, loadWidgets, showToast]);
 
   const runAction = useCallback(
     async (confirmText: string | null, successText: string, call: () => Promise<void>, after?: () => void) => {
@@ -405,6 +377,7 @@ export default function App() {
     window.location.reload();
   }, []);
 
+  const showDocker = !!dashboard?.features.docker && prefs.showDocker;
   const actions = useMemo<PaletteAction[]>(
     () => [
       {
@@ -419,11 +392,11 @@ export default function App() {
       },
       { id: "settings", label: "Open settings", run: () => setSettingsOpen(true) },
       { id: "refresh", label: "Refresh dashboard data", run: () => void refresh() },
-      ...(dashboard?.features.docker
+      ...(showDocker
         ? [{ id: "docker", label: "Toggle container list", run: () => setDockerOpen((v) => !v) }]
         : []),
     ],
-    [prefs, updatePrefs, refresh, dashboard],
+    [prefs, updatePrefs, refresh, showDocker],
   );
 
   if (state === "loading") {
@@ -457,7 +430,7 @@ export default function App() {
   }
 
   const { settings, features } = dashboard;
-  const haSensors = Object.values(serviceWidgets).find((widget) => widget.type === "homeassistant")?.sensors ?? [];
+  const haSensors = Object.values(serviceWidgets ?? {}).find((widget) => widget.type === "homeassistant")?.sensors ?? [];
   const effectiveBackground =
     settings.background ||
     (prefs.immichBackground && mediaRail?.immich[0]
@@ -489,7 +462,7 @@ export default function App() {
     <ServiceCard
       key={service.key}
       service={service}
-      liveWidget={serviceWidgets[service.key]}
+      liveWidget={serviceWidgets?.[service.key]}
       actionsEnabled={features.actions}
       onToggleControl={onToggleControl}
       density={prefs.density}
@@ -515,7 +488,7 @@ export default function App() {
           theme={resolveTheme(prefs.theme)}
           layout={prefs.layout}
           authEnabled={features.auth}
-          refreshing={refreshing}
+          refreshing={pendingRefreshes > 0}
           onSearch={() => setPaletteOpen(true)}
           onToggleTheme={() =>
             updatePrefs({ ...prefs, theme: resolveTheme(prefs.theme) === "dark" ? "light" : "dark" })
@@ -537,7 +510,7 @@ export default function App() {
                   ? [
                       <ServicesBlock
                         key="services"
-                        statuses={health}
+                        statuses={statuses}
                         total={services.length}
                         onShowDown={showDownServices}
                       />,
@@ -594,7 +567,7 @@ export default function App() {
                   ? [<SystemBlock key="system" system={system} />]
                   : []),
                 ...(features.weather && weather ? [<WeatherBlock key="weather" weather={weather} />] : []),
-                ...(features.docker && docker && prefs.showDocker
+                ...(showDocker && docker
                   ? [
                       <DockerBlock
                         key="docker"
@@ -625,7 +598,7 @@ export default function App() {
             {pbsOpen && pbs && <PbsDetail pbs={pbs} />}
             {truenasOpen && truenas && <TrueNASDetail truenas={truenas} />}
             {argusOpen && argusData && <ArgusDetail argus={argusData} />}
-            {dockerOpen && docker && <DockerList docker={docker} />}
+            {dockerOpen && docker && <DockerList docker={docker} visible={showDocker} />}
           </section>
 
           <AttentionSection
@@ -677,14 +650,14 @@ export default function App() {
           )}
 
           <nav id="service-filters" className="mt-8 flex flex-wrap items-center gap-1.5 scroll-mt-20" aria-label="Filter by group">
-            <FilterChip active={groupFilter === "all" && !downOnly} onClick={() => { setGroupFilter("all"); setDownOnly(false); }}>
+            <FilterChip active={groupFilter === "all" && !downOnly} onClick={() => setFilter({ group: "all", downOnly: false })}>
               All
             </FilterChip>
             {dashboard.groups.map((group) => (
               <FilterChip
                 key={group.key}
                 active={groupFilter === group.key && !downOnly}
-                onClick={() => { setGroupFilter(group.key); setDownOnly(false); }}
+                onClick={() => setFilter({ group: group.key, downOnly: false })}
               >
                 {group.title}
               </FilterChip>
@@ -692,10 +665,7 @@ export default function App() {
             {features.health && (
               <FilterChip
                 active={downOnly}
-                onClick={() => {
-                  if (!downOnly) setGroupFilter("all");
-                  setDownOnly(!downOnly);
-                }}
+                onClick={() => setFilter({ group: "all", downOnly: !downOnly })}
               >
                 Down only
               </FilterChip>

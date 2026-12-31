@@ -169,8 +169,8 @@ export function DockerBlock({ docker, expanded, onToggle }: { docker: DockerInfo
   );
 }
 
-export function DockerList({ docker }: { docker: DockerInfo }) {
-  if (!docker.available) return null;
+export function DockerList({ docker, visible }: { docker: DockerInfo; visible: boolean }) {
+  if (!visible || !docker.available) return null;
   return (
     <div className="rise overflow-x-auto border-t border-line">
       <table className="w-full text-left text-[13px]">

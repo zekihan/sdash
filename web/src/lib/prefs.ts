@@ -1,3 +1,5 @@
+import type { Settings } from "../types";
+
 export type ThemePref = "dark" | "light" | "system";
 export type DensityPref = "comfortable" | "compact";
 export type LayoutPref = "grid" | "list";
@@ -72,6 +74,15 @@ export function loadPrefs(seed?: Parameters<typeof defaultPrefs>[0]): Prefs {
   } catch {
     return fallback;
   }
+}
+
+export function loadDashboardPrefs(settings: Settings, remote?: unknown): Prefs {
+  const local = loadPrefs({
+    theme: settings.defaultTheme,
+    accent: settings.defaultAccent,
+    density: settings.defaultDensity,
+  });
+  return sanitizePrefs(remote, local);
 }
 
 export function savePrefs(prefs: Prefs): void {

@@ -25,8 +25,21 @@ export class ApiError extends Error {
   }
 }
 
+const sessionEvents = new EventTarget();
+
+export function onUnauthorized(listener: () => void): () => void {
+  sessionEvents.addEventListener("unauthorized", listener);
+  return () => sessionEvents.removeEventListener("unauthorized", listener);
+}
+
+async function request(path: string, options: RequestInit) {
+  const res = await fetch(path, options);
+  if (res.status === 401) sessionEvents.dispatchEvent(new Event("unauthorized"));
+  return res;
+}
+
 async function getJSON<T>(path: string): Promise<T> {
-  const res = await fetch(path, { headers: { Accept: "application/json" } });
+  const res = await request(path, { headers: { Accept: "application/json" } });
   if (!res.ok) {
     throw new ApiError(res.status, `${path} failed with ${res.status}`);
   }
@@ -56,7 +69,7 @@ export const api = {
     const body = JSON.stringify(prefs);
     // Overlapping writes can reach the server out of order.
     const write = preferenceWrites.then(async () => {
-      const res = await fetch("/api/preferences", {
+      const res = await request("/api/preferences", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body,
@@ -67,7 +80,7 @@ export const api = {
     return write;
   },
   action: async (path: string, body: unknown) => {
-    const res = await fetch(path, {
+    const res = await request(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -105,7 +118,16 @@ export function subscribeEvents(onEvent: (event: LiveEvent) => void): () => void
       // malformed frame: next round resyncs
     }
   });
-  source.addEventListener("config", () => onEvent({ type: "config", data: null }));
+  // Config notifications are not replayed. Also close the gap between
+  // loading the initial dashboard and subscribing to the stream.
+  const resync = () => onEvent({ type: "config", data: null });
+  source.addEventListener("open", resync);
+  source.addEventListener("config", resync);
+  source.addEventListener("error", () => {
+    // EventSource hides the HTTP status. A normal dashboard request can
+    // distinguish an expired session from an interrupted connection.
+    if (source.readyState === EventSource.CLOSED) resync();
+  });
 
   return () => source.close();
 }

@@ -645,7 +645,7 @@ func (provider *Provider) ToggleHomeAssistant(ctx context.Context, entityID stri
 		return fmt.Errorf("%w: homeassistant not configured", ErrUnavailable)
 	}
 
-	provider.invalidate()
+	defer provider.invalidate()
 
 	return provider.postJSON(ctx, integration, "/api/services/homeassistant/toggle",
 		map[string]any{"entity_id": entityID})
@@ -653,6 +653,7 @@ func (provider *Provider) ToggleHomeAssistant(ctx context.Context, entityID stri
 
 func (provider *Provider) invalidate() {
 	provider.mu.Lock()
+	provider.widgetOrder.Invalidate()
 	provider.at = time.Time{}
 	provider.mu.Unlock()
 }

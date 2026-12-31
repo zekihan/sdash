@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -88,11 +89,12 @@ type Status struct {
 type ChangeListener func(map[string]*Status)
 
 type entry struct {
+	target  *dashboard.Service
 	samples []Sample
 }
 
 type probeResult struct {
-	key    string
+	target *dashboard.Service
 	sample Sample
 }
 
@@ -184,14 +186,13 @@ func (monitor *Monitor) Run(ctx context.Context) {
 // ProbeAll probes every enabled target concurrently and notifies listeners.
 // Overlapping rounds are skipped.
 func (monitor *Monitor) ProbeAll(ctx context.Context) {
-	if !monitor.probing.TryLock() {
+	if ctx.Err() != nil || !monitor.probing.TryLock() {
 		return
 	}
 	defer monitor.probing.Unlock()
 
-	targets := monitor.enabledTargets()
-	results := monitor.runWorkers(ctx, targets)
-	listeners := monitor.record(targets, results)
+	results := monitor.runWorkers(ctx, monitor.enabledTargets())
+	listeners := monitor.record(ctx, results)
 
 	if len(listeners) > 0 {
 		snapshot := monitor.Snapshot()
@@ -201,24 +202,50 @@ func (monitor *Monitor) ProbeAll(ctx context.Context) {
 	}
 }
 
-// Snapshot returns the aggregated status of every probed service.
+// Snapshot returns the aggregated status of the current probe targets.
 func (monitor *Monitor) Snapshot() map[string]*Status {
+	return monitor.SnapshotFor(monitor.targets())
+}
+
+// SnapshotFor excludes samples from a different dashboard configuration
+// when a service has been removed, disabled or pointed at another target.
+func (monitor *Monitor) SnapshotFor(services []*dashboard.Service) map[string]*Status {
 	monitor.mu.RLock()
 	defer monitor.mu.RUnlock()
 
 	out := make(map[string]*Status, len(monitor.entries))
-	for key, record := range monitor.entries {
-		out[key] = aggregate(key, record.samples)
+
+	for _, service := range services {
+		if !probeEnabled(service) {
+			continue
+		}
+
+		record := monitor.entries[service.Key]
+		if record != nil && sameProbe(record.target, service) {
+			out[service.Key] = aggregate(service.Key, record.samples)
+		}
 	}
 
 	return out
+}
+
+func probeEnabled(service *dashboard.Service) bool {
+	return service != nil && !service.HealthDisabled && service.ProbeURL() != ""
+}
+
+func sameProbe(previous, current *dashboard.Service) bool {
+	return current != nil && (previous == current ||
+		(previous.ProbeURL() == current.ProbeURL() &&
+			previous.HealthKeyword == current.HealthKeyword &&
+			previous.HealthInsecure == current.HealthInsecure &&
+			slices.Equal(previous.HealthStatuses, current.HealthStatuses)))
 }
 
 func (monitor *Monitor) enabledTargets() []*dashboard.Service {
 	targets := make([]*dashboard.Service, 0)
 
 	for _, service := range monitor.targets() {
-		if service == nil || service.HealthDisabled || service.ProbeURL() == "" {
+		if !probeEnabled(service) {
 			continue
 		}
 
@@ -240,7 +267,7 @@ func (monitor *Monitor) runWorkers(
 		waitGroup.Go(func() {
 			for service := range jobs {
 				result := new(probeResult)
-				result.key = service.Key
+				result.target = service
 
 				result.sample = monitor.probe(ctx, service)
 				found <- *result
@@ -249,6 +276,10 @@ func (monitor *Monitor) runWorkers(
 	}
 
 	for _, service := range targets {
+		if ctx.Err() != nil {
+			break
+		}
+
 		jobs <- service
 	}
 
@@ -265,23 +296,44 @@ func (monitor *Monitor) runWorkers(
 }
 
 func (monitor *Monitor) record(
-	targets []*dashboard.Service,
+	ctx context.Context,
 	results []probeResult,
 ) []ChangeListener {
+	// A dashboard reload can complete while the workers are running.
+	live := make(map[string]*dashboard.Service, len(results))
+	for _, service := range monitor.enabledTargets() {
+		live[service.Key] = service
+	}
+
 	monitor.mu.Lock()
 	defer monitor.mu.Unlock()
 
-	live := make(map[string]bool, len(targets))
-	for _, service := range targets {
-		live[service.Key] = true
+	if ctx.Err() != nil {
+		return nil
 	}
 
+	for key, record := range monitor.entries {
+		if !sameProbe(record.target, live[key]) {
+			delete(monitor.entries, key)
+		}
+	}
+
+	accepted := results[:0]
 	for _, result := range results {
-		record, ok := monitor.entries[result.key]
+		key := result.target.Key
+		if !sameProbe(result.target, live[key]) {
+			continue
+		}
+
+		accepted = append(accepted, result)
+
+		record, ok := monitor.entries[key]
 		if !ok {
 			record = new(entry)
-			monitor.entries[result.key] = record
+			monitor.entries[key] = record
 		}
+
+		record.target = live[key]
 
 		record.samples = append(record.samples, result.sample)
 		if overflow := len(record.samples) - max(1, monitor.cfg.History); overflow > 0 {
@@ -289,13 +341,7 @@ func (monitor *Monitor) record(
 		}
 	}
 
-	for key := range monitor.entries {
-		if !live[key] {
-			delete(monitor.entries, key)
-		}
-	}
-
-	monitor.observeLocked(results)
+	monitor.observeLocked(accepted)
 
 	listeners := make([]ChangeListener, len(monitor.listeners))
 	copy(listeners, monitor.listeners)
